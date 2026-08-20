@@ -13,9 +13,10 @@ wall:
   size-x: 14
   size-y: 5
   size-z: 2
-  spawn-distance: 8
-  despawn-distance: 30
-  fake-despawn-distance: 12
+  spawn-distance: 7
+  # 7 spawn + 12 platform + 3 extra. Real walls are force-cleared after this many steps.
+  despawn-distance: 22
+  fake-despawn-distance: 5
   followup-real-gap: 16
   step-ticks: 8
   piston-extend-ticks: 2
@@ -27,6 +28,7 @@ chance:
 
 mode: infinite
 timed-seconds: 180
+death-fall-blocks: 5
 
 # Seconds from match start. Speed changes apply only to walls spawned after that point.
 # shrink-to: 0 = full 12x12, 1 = first shrink, 2 = second shrink (max twice).

@@ -1,6 +1,7 @@
 plugins {
     kotlin("jvm") version libs.versions.kotlin.get()
     alias(libs.plugins.shadow)
+    alias(libs.plugins.run.paper)
 }
 
 repositories {
@@ -20,12 +21,19 @@ kotlin {
 tasks {
     shadowJar {
         archiveClassifier.set("")
+        duplicatesStrategy = DuplicatesStrategy.INCLUDE
         relocate("kotlin", "kcl.hitw.libs.kotlin")
         mergeServiceFiles()
     }
 
     build {
         dependsOn(shadowJar)
+    }
+
+    runServer {
+        minecraftVersion(libs.versions.minecraft.get())
+        jvmArgs("-Xms2G", "-Xmx2G")
+        pluginJars.from(shadowJar)
     }
 
     processResources {

@@ -35,8 +35,8 @@ class GameSession(
 	private var elapsedSeconds: Int = 0
 	private var stopSpawning: Boolean = false
 	private var lastReal: WallInstance? = null
+	private var followupChecked: Boolean = false
 	private val appliedPace = HashSet<Int>()
-	private val nextWaveSteps: Int = 14
 
 	fun start(timed: Boolean) {
 		stop(announce = false)
@@ -51,6 +51,7 @@ class GameSession(
 		appliedPace.clear()
 		walls.clear()
 		lastReal = null
+		followupChecked = false
 		config.timedMode = timed
 		spawner.placePlatform(0)
 		spawnWave()
@@ -78,6 +79,7 @@ class GameSession(
 		secondTask = null
 		walls.forEach { it.clearVolume() }
 		walls.clear()
+		spawner.clearArena()
 		running = false
 		paused = false
 		if (announce) {
@@ -90,6 +92,12 @@ class GameSession(
 		player.sendMessage("You fell! Walls dodged: $survivedWalls")
 		broadcast("${player.name} is out. Score: $survivedWalls")
 		stop(announce = false)
+	}
+
+	fun clearField() {
+		walls.forEach { it.clearVolume() }
+		walls.clear()
+		spawner.clearArena()
 	}
 
 	fun statusLine(): String =
@@ -110,8 +118,11 @@ class GameSession(
 				}
 			}
 		}
-		if (!stopSpawning && shouldSpawnNextWave()) {
-			spawnWave()
+		if (!stopSpawning) {
+			tryFollowup()
+			if (shouldSpawnNextWave()) {
+				spawnWave()
+			}
 		}
 		if (stopSpawning && walls.isEmpty()) {
 			broadcast("Time up. Walls dodged: $survivedWalls")
@@ -140,10 +151,7 @@ class GameSession(
 		}
 	}
 
-	private fun shouldSpawnNextWave(): Boolean {
-		val real = lastReal ?: return true
-		return real.step >= nextWaveSteps
-	}
+	private fun shouldSpawnNextWave(): Boolean = walls.isEmpty()
 
 	private fun spawnWave() {
 		val wallId = spawner.randomWallId()
@@ -162,6 +170,7 @@ class GameSession(
 		}
 		walls.add(real)
 		lastReal = real
+		followupChecked = false
 
 		if (Random.nextDouble() < config.chanceSpawnFakes) {
 			val extra = if (Random.nextDouble() < config.chanceFourDirections) 3 else 2
@@ -170,15 +179,21 @@ class GameSession(
 				spawner.spawn(dir, fakeId, true, null, currentStepTicks, 0)?.let { walls.add(it) }
 			}
 		}
+	}
 
-		if (Random.nextDouble() < config.chanceFollowupReal) {
-			val followId = spawner.randomWallId() ?: return
-			waveIndex++
-			spawner.spawn(realDir, followId, false, waveIndex, currentStepTicks, config.followupRealGap)?.let {
-				walls.add(it)
-				lastReal = it
-			}
-		}
+	private fun tryFollowup() {
+		if (followupChecked) return
+		val real = lastReal ?: return
+		if (real.stepsWalked < config.spawnDistance) return
+		followupChecked = true
+		if (Random.nextDouble() >= config.chanceFollowupReal) return
+		val followId = spawner.randomWallId() ?: return
+		val follow = spawner.spawn(real.direction, followId, false, waveIndex + 1, currentStepTicks, 0)
+		if (follow == null) return
+		waveIndex++
+		walls.add(follow)
+		lastReal = follow
+		followupChecked = false
 	}
 
 	private fun broadcast(message: String) {

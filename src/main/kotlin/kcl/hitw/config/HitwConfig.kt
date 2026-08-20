@@ -22,9 +22,9 @@ class HitwConfig(private val plugin: HITWplugin) {
 	var sizeX: Int = 14
 	var sizeY: Int = 5
 	var sizeZ: Int = 2
-	var spawnDistance: Int = 8
-	var despawnDistance: Int = 30
-	var fakeDespawnDistance: Int = 12
+	var spawnDistance: Int = 7
+	var despawnDistance: Int = 22
+	var fakeDespawnDistance: Int = 5
 	var followupRealGap: Int = 16
 	var stepTicks: Int = 8
 	var pistonExtendTicks: Int = 2
@@ -35,6 +35,7 @@ class HitwConfig(private val plugin: HITWplugin) {
 
 	var timedMode: Boolean = false
 	var timedSeconds: Int = 180
+	var deathFallBlocks: Int = 5
 
 	var pace: List<PaceEvent> = emptyList()
 	var shrinkSizes: Map<Int, Int> = mapOf(0 to 12, 1 to 10, 2 to 8)
@@ -55,9 +56,9 @@ class HitwConfig(private val plugin: HITWplugin) {
 		sizeX = cfg.getInt("wall.size-x", 14)
 		sizeY = cfg.getInt("wall.size-y", 5)
 		sizeZ = cfg.getInt("wall.size-z", 2)
-		spawnDistance = cfg.getInt("wall.spawn-distance", 8)
-		despawnDistance = cfg.getInt("wall.despawn-distance", 30)
-		fakeDespawnDistance = cfg.getInt("wall.fake-despawn-distance", 12)
+		spawnDistance = cfg.getInt("wall.spawn-distance", 7)
+		despawnDistance = cfg.getInt("wall.despawn-distance", 22)
+		fakeDespawnDistance = cfg.getInt("wall.fake-despawn-distance", 5)
 		followupRealGap = cfg.getInt("wall.followup-real-gap", 16)
 		stepTicks = cfg.getInt("wall.step-ticks", 8).coerceIn(2, 20)
 		pistonExtendTicks = cfg.getInt("wall.piston-extend-ticks", 2).coerceAtLeast(1)
@@ -68,6 +69,7 @@ class HitwConfig(private val plugin: HITWplugin) {
 
 		timedMode = cfg.getString("mode") == "timed"
 		timedSeconds = cfg.getInt("timed-seconds", 180)
+		deathFallBlocks = cfg.getInt("death-fall-blocks", 5).coerceAtLeast(1)
 
 		pace = cfg.getMapList("pace").map { raw ->
 			val map = raw as Map<*, *>

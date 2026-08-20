@@ -1,5 +1,5 @@
 name: Hitw
-description: $description
+description: "$description"
 version: '${version}'
 
 main: kcl.hitw.HITWplugin
@@ -12,7 +12,7 @@ website: https://github.com/KClgame/HITW
 commands:
   hitw:
     description: Hole in the Wall admin commands
-    usage: /hitw <setorigin|start|stop|pause|resume|reload|status>
+    usage: /hitw <setorigin [x y z]|start|stop|pause|resume|reload|status|clear>
     permission: hitw.admin
 
 permissions:
