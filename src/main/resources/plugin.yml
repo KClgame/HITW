@@ -1,0 +1,21 @@
+name: Hitw
+description: $description
+version: '${version}'
+
+main: kcl.hitw.HITWplugin
+api-version: '26.2'
+load: POSTWORLD
+
+authors: [ KCl ]
+website: https://github.com/KClgame/HITW
+
+commands:
+  hitw:
+    description: Hole in the Wall admin commands
+    usage: /hitw <setorigin|start|stop|pause|resume|reload|status>
+    permission: hitw.admin
+
+permissions:
+  hitw.admin:
+    description: Use /hitw
+    default: op

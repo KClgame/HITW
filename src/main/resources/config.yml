@@ -1,0 +1,44 @@
+# Hitw — Hole in the Wall (Paper 26.2)
+# Floor origin is the min corner (smallest x/y/z) of the 12x12 platform.
+
+arena:
+  world: world
+  origin:
+    x: 0
+    y: 64
+    z: 0
+  platform: default
+
+wall:
+  size-x: 14
+  size-y: 5
+  size-z: 2
+  spawn-distance: 8
+  despawn-distance: 30
+  fake-despawn-distance: 12
+  followup-real-gap: 16
+  step-ticks: 8
+  piston-extend-ticks: 2
+
+chance:
+  spawn-fakes: 0.7
+  followup-real: 0.25
+  four-directions: 0.5
+
+mode: infinite
+timed-seconds: 180
+
+# Seconds from match start. Speed changes apply only to walls spawned after that point.
+# shrink-to: 0 = full 12x12, 1 = first shrink, 2 = second shrink (max twice).
+pace:
+  - at-seconds: 45
+    step-ticks: 6
+    shrink-to: 1
+  - at-seconds: 90
+    step-ticks: 4
+    shrink-to: 2
+
+shrink-sizes:
+  0: 12
+  1: 10
+  2: 8

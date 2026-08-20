@@ -1,0 +1,14 @@
+[versions]
+kotlin = "2.4.10"
+
+paper-api = "26.2.build.+"
+minecraft = "26.2"
+
+shadow = "9.6.1"
+
+[libraries]
+paper-api = { module = "io.papermc.paper:paper-api", version.ref = "paper-api" }
+kotlin-stdlib = { module = "org.jetbrains.kotlin:kotlin-stdlib-jdk8", version.ref = "kotlin" }
+
+[plugins]
+shadow = { id = "com.gradleup.shadow", version.ref = "shadow" }
