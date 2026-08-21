@@ -1,5 +1,7 @@
 # Hitw — Hole in the Wall (Paper 26.2)
 # Floor origin is the min corner (smallest x/y/z) of the 12x12 platform.
+# Walls: plugins/Hitw/walls/(map)_(easy|medium|difficult|extreme)_(number).nbt
+# Platforms: plugins/Hitw/platforms/(map)_(0|1|2).nbt
 
 arena:
   world: world
@@ -7,6 +9,7 @@ arena:
     x: 0
     y: 64
     z: 0
+  map: classic
   platform: default
 
 wall:
@@ -18,27 +21,59 @@ wall:
   despawn-distance: 22
   fake-despawn-distance: 5
   followup-real-gap: 16
-  step-ticks: 8
   piston-extend-ticks: 2
 
 chance:
   spawn-fakes: 0.7
   followup-real: 0.25
   four-directions: 0.5
+  # Left-right flip of each spawned wall (hole pattern). Independent per wall.
+  mirror: 0.5
 
-mode: infinite
-timed-seconds: 180
 death-fall-blocks: 5
 
-# Seconds from match start. Speed changes apply only to walls spawned after that point.
-# shrink-to: 0 = full 12x12, 1 = first shrink, 2 = second shrink (max twice).
-pace:
-  - at-seconds: 45
-    step-ticks: 6
-    shrink-to: 1
-  - at-seconds: 90
-    step-ticks: 4
-    shrink-to: 2
+# Game process: /hitw profile <default|test>
+profile: default
+
+profiles:
+  default:
+    mode: timed
+    timed-seconds: 210
+    speed:
+      start: 8
+      times:  [30, 60, 90, 120, 150, 180]
+      values: [7,  6,  5,  4,   3,   2]
+    difficulty:
+      start: easy
+      order: [easy, medium, difficult, extreme]
+      times: [60, 120, 150]
+      weights:
+        easy:
+          easy: 100
+        medium:
+          medium: 70
+          easy: 30
+        difficult:
+          difficult: 60
+          medium: 25
+          easy: 15
+        extreme:
+          extreme: 55
+          difficult: 25
+          medium: 15
+          easy: 5
+    shrink:
+      interval-seconds: 70
+      times: [70, 140]
+
+  # Speed-check: every 30s, 10 → 2. Difficulty/shrink inherit from default.
+  test:
+    mode: timed
+    timed-seconds: 270
+    speed:
+      start: 10
+      times:  [30, 60, 90, 120, 150, 180, 210, 240]
+      values: [9,  8,  7,  6,   5,   4,   3,   2]
 
 shrink-sizes:
   0: 12

@@ -16,7 +16,9 @@ class FallListener(private val plugin: HITWplugin) : Listener {
 		Material.PISTON_HEAD,
 		Material.STONE_BUTTON,
 		Material.SLIME_BLOCK,
-		Material.OAK_PLANKS
+		Material.WAXED_WEATHERED_CUT_COPPER,
+		Material.WAXED_WEATHERED_CUT_COPPER_SLAB,
+		Material.WAXED_WEATHERED_CUT_COPPER_STAIRS,
 	)
 
 	@EventHandler

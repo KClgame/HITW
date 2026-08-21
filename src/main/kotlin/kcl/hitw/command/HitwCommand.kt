@@ -14,14 +14,23 @@ class HitwCommand(private val plugin: HITWplugin) : CommandExecutor, TabComplete
 			return true
 		}
 		when (args.firstOrNull()?.lowercase()) {
-			null, "help" -> sender.sendMessage("/hitw setorigin [x y z] | start [infinite|timed] | stop | pause | resume | reload | status | clear")
+			null, "help" -> sender.sendMessage(
+				"/hitw map <name> | maps | profile [name] | setorigin [x y z] | start [infinite|timed] | stop | pause | resume | reload | status | clear"
+			)
 			"setorigin" -> setOrigin(sender, args)
+			"maps" -> listMaps(sender)
+			"map" -> selectMap(sender, args.getOrNull(1))
+			"profile" -> selectProfile(sender, args.getOrNull(1))
 			"clear" -> {
 				plugin.session.clearField()
 				sender.sendMessage("Cleared HITW blocks around the arena.")
 			}
 			"start" -> {
-				val timed = args.getOrNull(1)?.equals("timed", true) == true || plugin.hitwConfig.timedMode
+				val timed = when {
+					args.getOrNull(1)?.equals("infinite", true) == true -> false
+					args.getOrNull(1)?.equals("timed", true) == true -> true
+					else -> plugin.hitwConfig.timedMode
+				}
 				plugin.session.start(timed)
 				sender.sendMessage(plugin.session.statusLine())
 			}
@@ -30,12 +39,76 @@ class HitwCommand(private val plugin: HITWplugin) : CommandExecutor, TabComplete
 			"resume" -> plugin.session.resume()
 			"reload" -> {
 				plugin.reloadHitw()
-				sender.sendMessage("Config and structures reloaded. Walls: ${plugin.structures.wallIds()}")
+				sender.sendMessage("Config and structures reloaded. Map: ${plugin.hitwConfig.mapId} profile: ${plugin.hitwConfig.profileId}")
+				listMaps(sender)
 			}
 			"status" -> sender.sendMessage(plugin.session.statusLine())
 			else -> sender.sendMessage("Unknown subcommand.")
 		}
 		return true
+	}
+
+	private fun listMaps(sender: CommandSender) {
+		val maps = plugin.structures.mapIds()
+		if (maps.isEmpty()) {
+			sender.sendMessage("No maps loaded. Put (map)_(difficulty)_(number).nbt in plugins/Hitw/walls/")
+			return
+		}
+		sender.sendMessage("Current map: ${plugin.hitwConfig.mapId}")
+		maps.forEach { id ->
+			val mark = if (id == plugin.hitwConfig.mapId) "*" else " "
+			sender.sendMessage("$mark ${plugin.structures.mapLine(id)}")
+		}
+	}
+
+	private fun selectProfile(sender: CommandSender, name: String?) {
+		val ids = plugin.hitwConfig.profileIds()
+		if (name.isNullOrBlank()) {
+			sender.sendMessage("Current profile: ${plugin.hitwConfig.profileId}")
+			ids.forEach { id ->
+				val mark = if (id == plugin.hitwConfig.profileId) "*" else " "
+				sender.sendMessage("$mark $id")
+			}
+			return
+		}
+		if (plugin.session.running) {
+			sender.sendMessage("Stop the match before changing profile.")
+			return
+		}
+		val id = ids.find { it.equals(name, ignoreCase = true) }
+		if (id == null) {
+			sender.sendMessage("Unknown profile '$name'. /hitw profile")
+			return
+		}
+		if (!plugin.hitwConfig.saveProfile(id)) {
+			sender.sendMessage("Failed to set profile '$name'.")
+			return
+		}
+		val cfg = plugin.hitwConfig
+		sender.sendMessage("Profile set to $id (speed ${cfg.speedStart} timed ${cfg.timedSeconds}s)")
+	}
+
+	private fun selectMap(sender: CommandSender, name: String?) {
+		if (name.isNullOrBlank()) {
+			sender.sendMessage("Current map: ${plugin.hitwConfig.mapId}")
+			return
+		}
+		if (plugin.session.running) {
+			sender.sendMessage("Stop the match before changing maps.")
+			return
+		}
+		val id = plugin.structures.mapIds().find { it.equals(name, ignoreCase = true) }
+		if (id == null) {
+			sender.sendMessage("Unknown map '$name'. /hitw maps")
+			return
+		}
+		plugin.hitwConfig.saveMap(id)
+		sender.sendMessage("Map set to $id")
+		if (plugin.session.placePreviewPlatform()) {
+			sender.sendMessage("Placed ${id}_0 at arena origin.")
+		} else {
+			sender.sendMessage("No platform ${id}_0.nbt (setorigin still saved).")
+		}
 	}
 
 	private fun setOrigin(sender: CommandSender, args: Array<out String>) {
@@ -62,6 +135,7 @@ class HitwCommand(private val plugin: HITWplugin) : CommandExecutor, TabComplete
 			}
 			plugin.hitwConfig.saveOrigin(world, x, y, z)
 			sender.sendMessage("Arena origin set to ${world.name} $x $y $z")
+			placeInitialPlatform(sender)
 			return
 		}
 		if (sender !is Player) {
@@ -74,15 +148,30 @@ class HitwCommand(private val plugin: HITWplugin) : CommandExecutor, TabComplete
 		val oz = loc.blockZ
 		plugin.hitwConfig.saveOrigin(sender.world, ox, oy, oz)
 		sender.sendMessage("Arena origin set to ${sender.world.name} $ox $oy $oz (player x/z, y-1).")
+		placeInitialPlatform(sender)
+	}
+
+	private fun placeInitialPlatform(sender: CommandSender) {
+		if (plugin.session.placePreviewPlatform()) {
+			sender.sendMessage("Placed ${plugin.hitwConfig.mapId}_0 at origin.")
+		} else {
+			sender.sendMessage("No platform ${plugin.hitwConfig.mapId}_0.nbt in plugins/Hitw/platforms/")
+		}
 	}
 
 	override fun onTabComplete(sender: CommandSender, command: Command, alias: String, args: Array<out String>): List<String> {
 		if (args.size == 1) {
-			return listOf("setorigin", "start", "stop", "pause", "resume", "reload", "status", "clear", "help")
+			return listOf("setorigin", "map", "maps", "profile", "start", "stop", "pause", "resume", "reload", "status", "clear", "help")
 				.filter { it.startsWith(args[0].lowercase()) }
 		}
 		if (args.size == 2 && args[0].equals("start", true)) {
 			return listOf("infinite", "timed").filter { it.startsWith(args[1].lowercase()) }
+		}
+		if (args.size == 2 && args[0].equals("map", true)) {
+			return plugin.structures.mapIds().filter { it.startsWith(args[1].lowercase()) }
+		}
+		if (args.size == 2 && args[0].equals("profile", true)) {
+			return plugin.hitwConfig.profileIds().filter { it.startsWith(args[1].lowercase()) }
 		}
 		return emptyList()
 	}

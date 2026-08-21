@@ -3,6 +3,7 @@ package kcl.hitw.wall
 import kcl.hitw.arena.WallDirection
 import org.bukkit.Location
 import org.bukkit.Material
+import org.bukkit.SoundCategory
 import org.bukkit.World
 import org.bukkit.block.Block
 import org.bukkit.block.data.Directional
@@ -75,6 +76,7 @@ class WallInstance(
 					return if (isFake) Result.FAKE_DESPAWN else Result.FINISHED
 				}
 				placeButtonsBehindPistons()
+				playExtendSounds()
 				phase = Phase.WAIT
 				ticksLeft = stepTicks
 				Result.ALIVE
@@ -179,6 +181,19 @@ class WallInstance(
 	}
 
 	private fun behind(piston: Location): Location = piston.clone().subtract(direction.travel)
+
+	/**
+	 * MCC Island HITW: one slime-extend per piston, BLOCKS, volume 0.4,
+	 * pitch = 0.6 + random * 0.25 (vanilla piston formula). No block.piston.extend.
+	 */
+	private fun playExtendSounds() {
+		val world = origin.world ?: return
+		val random = java.util.concurrent.ThreadLocalRandom.current()
+		for (piston in pistons) {
+			val pitch = 0.6f + random.nextFloat() * 0.25f
+			world.playSound(piston, "mcc:block.piston.slime.extend", SoundCategory.BLOCKS, 0.4f, pitch)
+		}
+	}
 
 	private fun placeButtonsBehindPistons() {
 		val world = origin.world ?: return

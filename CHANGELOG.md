@@ -1,5 +1,18 @@
 # Changelog
 
+## v1.0.2
+
+地图、难度、镜像和音效对得上 MCC HITW 的一版。
+
+- **多地图**：墙 `(map)_(easy|medium|difficult|extreme)_(n).nbt`，平台 `(map)_0/1/2`；`/hitw map` 选择
+- **`/hitw setorigin` 后立刻铺当前地图 `_0`**
+- **难度加权抽墙**：先抽档再抽墙；default 60/120/150 升到 medium / difficult / extreme
+- **进程 profile**：`default`（开局速度 8，之后 7→2）与 `test`（每 30s 10→2）；`/hitw profile`
+- **左右镜像**：按墙的左右轴翻转洞、台阶、铁活板门、栅栏；活塞朝向保持推墙方向
+- **栅栏/石墙形状锁定**：debug stick 拆开的连接在放置和活塞推动后保持
+- 清场包含涂蜡风化切制铜块 / 半砖 / 楼梯，不拆平台
+- 推墙音效：每个活塞播放 `mcc:block.piston.slime.extend`（音量 0.4，音调 0.6～0.85，需 MCCI 资源包）
+
 ## v1.0.0
 
 基础功能可用的第一版。

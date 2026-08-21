@@ -1,5 +1,5 @@
 name: Hitw
-description: "$description"
+description: "Hole in the Wall for Paper 26.2 - maps, difficulties, fake walls, timed and infinite modes."
 version: '${version}'
 
 main: kcl.hitw.HITWplugin
@@ -12,7 +12,7 @@ website: https://github.com/KClgame/HITW
 commands:
   hitw:
     description: Hole in the Wall admin commands
-    usage: /hitw <setorigin [x y z]|start|stop|pause|resume|reload|status|clear>
+    usage: /hitw <map <name>|maps|profile [name]|setorigin [x y z]|start|stop|pause|resume|reload|status|clear>
     permission: hitw.admin
 
 permissions:

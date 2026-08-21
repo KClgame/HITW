@@ -3,7 +3,9 @@ package kcl.hitw.game
 import kcl.hitw.HITWplugin
 import kcl.hitw.arena.WallDirection
 import kcl.hitw.config.HitwConfig
+import kcl.hitw.wall.WallDifficulty
 import kcl.hitw.wall.WallInstance
+import kcl.hitw.wall.WallPicker
 import kcl.hitw.wall.WallSpawner
 import org.bukkit.Bukkit
 import org.bukkit.entity.Player
@@ -28,6 +30,8 @@ class GameSession(
 		private set
 	var currentStepTicks: Int = 8
 		private set
+	var currentDifficulty: WallDifficulty = WallDifficulty.EASY
+		private set
 
 	private val walls = ArrayList<WallInstance>()
 	private var tickTask: BukkitTask? = null
@@ -36,19 +40,22 @@ class GameSession(
 	private var stopSpawning: Boolean = false
 	private var lastReal: WallInstance? = null
 	private var followupChecked: Boolean = false
-	private val appliedPace = HashSet<Int>()
 
-	fun start(timed: Boolean) {
+	fun start(timed: Boolean): Boolean {
+		if (plugin.structures.wallCount(config.mapId) == 0) {
+			broadcast("No walls for map '${config.mapId}'. Files must be (map)_(easy|medium|difficult|extreme)_(number).nbt")
+			return false
+		}
 		stop(announce = false)
 		running = true
 		paused = false
 		waveIndex = 0
 		survivedWalls = 0
 		shrinkState = 0
-		currentStepTicks = config.stepTicks
+		currentStepTicks = config.speedStart
+		currentDifficulty = config.difficultyStart
 		elapsedSeconds = 0
 		stopSpawning = false
-		appliedPace.clear()
 		walls.clear()
 		lastReal = null
 		followupChecked = false
@@ -57,7 +64,8 @@ class GameSession(
 		spawnWave()
 		tickTask = plugin.server.scheduler.runTaskTimer(plugin, Runnable { tickWalls() }, 1L, 1L)
 		secondTask = plugin.server.scheduler.runTaskTimer(plugin, Runnable { tickSecond() }, 20L, 20L)
-		broadcast("HITW started (${if (timed) "timed ${config.timedSeconds}s" else "infinite"}).")
+		broadcast("HITW started map=${config.mapId} profile=${config.profileId} (${if (timed) "timed ${config.timedSeconds}s" else "infinite"}) speed=${currentStepTicks} diff=${currentDifficulty.id}.")
+		return true
 	}
 
 	fun pause() {
@@ -100,8 +108,10 @@ class GameSession(
 		spawner.clearArena()
 	}
 
+	fun placePreviewPlatform(): Boolean = spawner.placePlatform(0)
+
 	fun statusLine(): String =
-		"running=$running paused=$paused wave=$waveIndex dodged=$survivedWalls walls=${walls.size} speed=$currentStepTicks shrink=$shrinkState t=${elapsedSeconds}s"
+		"running=$running paused=$paused map=${config.mapId} profile=${config.profileId} diff=${currentDifficulty.id} wave=$waveIndex dodged=$survivedWalls walls=${walls.size} speed=$currentStepTicks shrink=$shrinkState t=${elapsedSeconds}s"
 
 	private fun tickWalls() {
 		if (!running || paused) return
@@ -136,27 +146,36 @@ class GameSession(
 		if (config.timedMode && elapsedSeconds >= config.timedSeconds) {
 			stopSpawning = true
 		}
-		config.pace.filter { it.atSeconds == elapsedSeconds && appliedPace.add(it.atSeconds) }.forEach { event ->
-			event.stepTicks?.let { currentStepTicks = it.coerceIn(2, 20) }
-			event.shrinkTo?.let { target ->
-				if (target in 1..2 && target > shrinkState) {
-					shrinkState = target
-					spawner.placePlatform(shrinkState)
-					broadcast("Platform shrink $shrinkState. New wall speed: $currentStepTicks")
-				}
-			}
-			if (event.shrinkTo == null && event.stepTicks != null) {
-				broadcast("Walls now spawn at speed $currentStepTicks")
+		val newSpeed = config.speedAt(elapsedSeconds)
+		if (newSpeed != currentStepTicks) {
+			currentStepTicks = newSpeed
+			broadcast("Walls now spawn at speed $currentStepTicks")
+		}
+		val newDiff = config.difficultyAt(elapsedSeconds)
+		if (newDiff != currentDifficulty) {
+			currentDifficulty = newDiff
+			broadcast("Wall difficulty: ${currentDifficulty.id}")
+		}
+		val newShrink = config.shrinkStateAt(elapsedSeconds)
+		if (newShrink > shrinkState) {
+			shrinkState = newShrink
+			if (spawner.placePlatform(shrinkState)) {
+				broadcast("Platform shrink $shrinkState")
+			} else {
+				broadcast("Platform shrink $shrinkState skipped (no ${config.mapId}_$shrinkState.nbt)")
 			}
 		}
 	}
 
 	private fun shouldSpawnNextWave(): Boolean = walls.isEmpty()
 
+	private fun pickWallId(): String? =
+		WallPicker.pick(plugin.structures, config.mapId, currentDifficulty, config.difficultyWeights)
+
 	private fun spawnWave() {
-		val wallId = spawner.randomWallId()
+		val wallId = pickWallId()
 		if (wallId == null) {
-			broadcast("No wall structures in plugins/Hitw/walls/*.nbt")
+			broadcast("No wall structures for map '${config.mapId}'.")
 			stopSpawning = true
 			return
 		}
@@ -175,7 +194,7 @@ class GameSession(
 		if (Random.nextDouble() < config.chanceSpawnFakes) {
 			val extra = if (Random.nextDouble() < config.chanceFourDirections) 3 else 2
 			WallDirection.entries.filter { it != realDir }.shuffled().take(extra).forEach { dir ->
-				val fakeId = spawner.randomWallId() ?: return@forEach
+				val fakeId = pickWallId() ?: return@forEach
 				spawner.spawn(dir, fakeId, true, null, currentStepTicks, 0)?.let { walls.add(it) }
 			}
 		}
@@ -187,7 +206,7 @@ class GameSession(
 		if (real.stepsWalked < config.spawnDistance) return
 		followupChecked = true
 		if (Random.nextDouble() >= config.chanceFollowupReal) return
-		val followId = spawner.randomWallId() ?: return
+		val followId = pickWallId() ?: return
 		val follow = spawner.spawn(real.direction, followId, false, waveIndex + 1, currentStepTicks, 0)
 		if (follow == null) return
 		waveIndex++

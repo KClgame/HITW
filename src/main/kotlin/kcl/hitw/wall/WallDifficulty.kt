@@ -1,0 +1,12 @@
+package kcl.hitw.wall
+
+enum class WallDifficulty {
+	EASY, MEDIUM, DIFFICULT, EXTREME;
+
+	val id: String get() = name.lowercase()
+
+	companion object {
+		fun parse(raw: String): WallDifficulty? =
+			entries.find { it.id.equals(raw, ignoreCase = true) }
+	}
+}

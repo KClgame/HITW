@@ -4,6 +4,12 @@ import kcl.hitw.arena.WallDirection
 import kcl.hitw.config.HitwConfig
 import org.bukkit.Location
 import org.bukkit.Material
+import org.bukkit.block.BlockFace
+import org.bukkit.block.data.BlockData
+import org.bukkit.block.data.Directional
+import org.bukkit.block.data.MultipleFacing
+import org.bukkit.block.data.type.Piston
+import org.bukkit.block.data.type.Stairs
 import org.bukkit.block.structure.Mirror
 import org.bukkit.block.structure.StructureRotation
 import org.bukkit.structure.Structure
@@ -26,6 +32,9 @@ class WallSpawner(
 		val structure = library.wall(structureId) ?: return null
 		val origin = spawnOrigin(direction, config.spawnDistance + behindSteps) ?: return null
 		place(structure, origin, direction)
+		if (Random().nextDouble() < config.chanceMirror) {
+			applyLeftRightMirror(origin, direction)
+		}
 		val pistons = scanPistons(origin, direction)
 		if (pistons.isEmpty()) {
 			wipePlaced(origin, direction)
@@ -49,12 +58,13 @@ class WallSpawner(
 		)
 	}
 
-	fun randomWallId(): String? = library.randomWallId()
-
-	fun placePlatform(state: Int) {
-		val origin = config.origin() ?: return
-		val structure = library.platform(config.platformId, state) ?: return
+	fun placePlatform(state: Int): Boolean {
+		val origin = config.origin() ?: return false
+		val structure = library.platform(config.mapId, state)
+			?: library.platform(config.platformId, state)
+			?: return false
 		structure.place(origin, false, StructureRotation.NONE, Mirror.NONE, 0, 1f, Random())
+		return true
 	}
 
 	/**
@@ -102,7 +112,167 @@ class WallSpawner(
 
 	private fun place(structure: Structure, origin: Location, direction: WallDirection) {
 		structure.place(origin, false, direction.rotation, Mirror.NONE, 0, 1f, Random())
+		restampShapesFromPalette(structure, origin, direction)
 	}
+
+	/**
+	 * Structure.place runs neighbor updates, so debug-stick fence connections
+	 * (two adjacent bamboo fences with no bar between them) get recalculated.
+	 * Write the palette's stored BlockData back with no physics.
+	 */
+	private fun restampShapesFromPalette(structure: Structure, origin: Location, direction: WallDirection) {
+		val world = origin.world ?: return
+		val palette = structure.palettes.firstOrNull() ?: return
+		for (state in palette.blocks) {
+			if (!ShapeBlocks.isLocked(state.type)) continue
+			val data = state.blockData.clone()
+			data.rotate(direction.rotation)
+			val rotated = rotateLocal(state.x, state.y, state.z, direction.rotation)
+			SilentBlocks.setSilent(
+				world.getBlockAt(
+					origin.blockX + rotated.blockX,
+					origin.blockY + rotated.blockY,
+					origin.blockZ + rotated.blockZ
+				),
+				data
+			)
+		}
+	}
+
+	/**
+	 * Flip the wall across its width (local X of the north template) so holes
+	 * swap left/right. Pistons are written retracted first; the wall face
+	 * (slime) is written last so placing a piston does not eat the slime in front.
+	 */
+	private fun applyLeftRightMirror(origin: Location, direction: WallDirection) {
+		val world = origin.world ?: return
+		val snapshot = Array(config.sizeX) { Array(config.sizeY) { Array(config.sizeZ) { null as BlockData? } } }
+		for (y in 0 until config.sizeY) {
+			for (x in 0 until config.sizeX) {
+				for (z in 0 until config.sizeZ) {
+					val rotated = rotateLocal(x, y, z, direction.rotation)
+					snapshot[x][y][z] = world.getBlockAt(
+						origin.blockX + rotated.blockX,
+						origin.blockY + rotated.blockY,
+						origin.blockZ + rotated.blockZ
+					).blockData.clone()
+				}
+			}
+		}
+		fun writeLayer(z: Int) {
+			for (y in 0 until config.sizeY) {
+				for (x in 0 until config.sizeX) {
+					val rotated = rotateLocal(x, y, z, direction.rotation)
+					val source = snapshot[config.sizeX - 1 - x][y][z] ?: continue
+					SilentBlocks.setSilent(
+						world.getBlockAt(
+							origin.blockX + rotated.blockX,
+							origin.blockY + rotated.blockY,
+							origin.blockZ + rotated.blockZ
+						),
+						mirrorLeftRight(source, direction)
+					)
+				}
+			}
+		}
+		for (z in config.sizeZ - 1 downTo 1) {
+			writeLayer(z)
+		}
+		correctPistonFacing(origin, direction)
+		if (config.sizeZ > 0) {
+			writeLayer(0)
+		}
+	}
+
+	private fun correctPistonFacing(origin: Location, direction: WallDirection) {
+		val world = origin.world ?: return
+		val face = direction.pistonFace
+		for (y in 0 until config.sizeY) {
+			for (x in 0 until config.sizeX) {
+				for (z in 0 until config.sizeZ) {
+					val rotated = rotateLocal(x, y, z, direction.rotation)
+					val block = world.getBlockAt(
+						origin.blockX + rotated.blockX,
+						origin.blockY + rotated.blockY,
+						origin.blockZ + rotated.blockZ
+					)
+					if (block.type != Material.STICKY_PISTON && block.type != Material.PISTON) {
+						continue
+					}
+					val data = block.blockData
+					if (data is Piston && data.facing == face && !data.isExtended) {
+						continue
+					}
+					val fixed = block.type.createBlockData() as Piston
+					fixed.facing = face
+					fixed.isExtended = false
+					SilentBlocks.setSilent(block, fixed)
+				}
+			}
+		}
+	}
+
+	/**
+	 * Left-right of the north template is local X. After rotation that is world
+	 * east-west (north/south walls) or north-south (east/west walls).
+	 * Iron trapdoors and stairs use [Directional.facing]; only that width axis
+	 * is flipped so travel-facing (pistons, trapdoors on the wall face) stays.
+	 */
+	private fun mirrorLeftRight(data: BlockData, direction: WallDirection): BlockData {
+		val copy = data.clone()
+		if (copy is Piston) {
+			copy.isExtended = false
+		}
+		if (copy is Directional) {
+			copy.facing = mirrorWidthAxis(copy.facing, direction)
+		}
+		if (copy is Stairs) {
+			copy.shape = when (copy.shape) {
+				Stairs.Shape.INNER_LEFT -> Stairs.Shape.INNER_RIGHT
+				Stairs.Shape.INNER_RIGHT -> Stairs.Shape.INNER_LEFT
+				Stairs.Shape.OUTER_LEFT -> Stairs.Shape.OUTER_RIGHT
+				Stairs.Shape.OUTER_RIGHT -> Stairs.Shape.OUTER_LEFT
+				else -> copy.shape
+			}
+		}
+		if (copy is MultipleFacing) {
+			val a: BlockFace
+			val b: BlockFace
+			when (direction) {
+				WallDirection.NORTH, WallDirection.SOUTH -> {
+					a = BlockFace.EAST
+					b = BlockFace.WEST
+				}
+				WallDirection.EAST, WallDirection.WEST -> {
+					a = BlockFace.NORTH
+					b = BlockFace.SOUTH
+				}
+			}
+			val av = copy.hasFace(a)
+			val bv = copy.hasFace(b)
+			copy.setFace(a, bv)
+			copy.setFace(b, av)
+		}
+		if (copy is Piston) {
+			copy.isExtended = false
+			copy.facing = direction.pistonFace
+		}
+		return copy
+	}
+
+	private fun mirrorWidthAxis(face: BlockFace, direction: WallDirection): BlockFace =
+		when (direction) {
+			WallDirection.NORTH, WallDirection.SOUTH -> when (face) {
+				BlockFace.EAST -> BlockFace.WEST
+				BlockFace.WEST -> BlockFace.EAST
+				else -> face
+			}
+			WallDirection.EAST, WallDirection.WEST -> when (face) {
+				BlockFace.NORTH -> BlockFace.SOUTH
+				BlockFace.SOUTH -> BlockFace.NORTH
+				else -> face
+			}
+		}
 
 	private fun scanPistons(origin: Location, direction: WallDirection): MutableList<Vector> {
 		val world = origin.world ?: return mutableListOf()
@@ -150,7 +320,9 @@ class WallSpawner(
 			Material.PISTON_HEAD,
 			Material.MOVING_PISTON,
 			Material.STONE_BUTTON,
-			Material.OAK_PLANKS,
+			Material.WAXED_WEATHERED_CUT_COPPER,
+			Material.WAXED_WEATHERED_CUT_COPPER_SLAB,
+			Material.WAXED_WEATHERED_CUT_COPPER_STAIRS,
 			Material.OAK_STAIRS,
 			Material.OAK_SLAB,
 			Material.OAK_FENCE,
