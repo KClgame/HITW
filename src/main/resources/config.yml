@@ -16,10 +16,10 @@ wall:
   size-x: 14
   size-y: 5
   size-z: 2
-  spawn-distance: 7
-  # 7 spawn + 12 platform + 3 extra. Real walls are force-cleared after this many steps.
-  despawn-distance: 22
-  fake-despawn-distance: 5
+  spawn-distance: 11
+  # classic: 11 spawn + 12 platform + 3 extra. Real walls are force-cleared after this many steps.
+  despawn-distance: 26
+  fake-despawn-distance: 8
   followup-real-gap: 16
   piston-extend-ticks: 2
 
@@ -30,7 +30,17 @@ chance:
   # Left-right flip of each spawned wall (hole pattern). Independent per wall.
   mirror: 0.5
 
+# Blocks below the platform y before a player is eliminated. /hitw fall [n]
 death-fall-blocks: 5
+
+# Intro teleports per map. Origin block = (0,0). Players land at block center:
+#   worldX = origin.x + x + 0.5
+#   worldY = origin.y + y      (y=1 stands on the floor)
+#   worldZ = origin.z + z + 0.5
+# Record in-game: stand on the block, /hitw spawn add
+maps:
+  classic:
+    spawns: []
 
 # Game process: /hitw profile <default|test>
 profile: default

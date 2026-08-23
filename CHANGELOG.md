@@ -1,5 +1,18 @@
 # Changelog
 
+## v1.1.0
+
+第一个可玩的 **classic demo**。
+
+- 自带 classic 墙（22 张）和平台 `0/1/2` + `_t` 过渡，首次启动写入 `plugins/Hitw/`
+- MCC 式开场：标题、倒计时、屏障笼、Game Started
+- 限时结算：scoring（You survived the round）、Winner(s)、Game Over；5 秒后个人胜利/死亡数据卡
+- 开场音效、缩圈/加速/加难度提示音、加班音乐、胜负曲
+- 淘汰烟花瞬爆、`objective.eliminated` / `team_eliminated`、重生后 `early_elimination`
+- 对局生存、禁破坏；免疫摔落与挤压（无落地咚）；PVP 无伤害无击退（有空挥音）；血量打中回满
+- 出生点 `/hitw spawn`；跳跃 II；死亡不强制重生
+- 服务器资源包藏 HUD：https://github.com/KClgame/resource/releases/tag/v1.0.0
+
 ## v1.0.2
 
 地图、难度、镜像和音效对得上 MCC HITW 的一版。

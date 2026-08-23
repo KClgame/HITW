@@ -19,9 +19,9 @@ class HitwConfig(private val plugin: HITWplugin) {
 	var sizeX: Int = 14
 	var sizeY: Int = 5
 	var sizeZ: Int = 2
-	var spawnDistance: Int = 7
-	var despawnDistance: Int = 22
-	var fakeDespawnDistance: Int = 5
+	var spawnDistance: Int = 11
+	var despawnDistance: Int = 26
+	var fakeDespawnDistance: Int = 8
 	var followupRealGap: Int = 16
 	var pistonExtendTicks: Int = 2
 
@@ -47,6 +47,14 @@ class HitwConfig(private val plugin: HITWplugin) {
 	var shrinkTimes: List<Int> = listOf(70, 140)
 	var shrinkSizes: Map<Int, Int> = mapOf(0 to 12, 1 to 10, 2 to 8)
 
+	data class MapSpawn(val x: Int, val y: Int, val z: Int) {
+		fun toLocation(world: World, originX: Int, originY: Int, originZ: Int): Location =
+			Location(world, originX + x + 0.5, originY + y.toDouble(), originZ + z + 0.5)
+	}
+
+	/** Per-map intro teleports. Offsets from origin block (0,0); feet at block center. */
+	var mapSpawns: MutableMap<String, MutableList<MapSpawn>> = HashMap()
+
 	fun reload() {
 		plugin.saveDefaultConfig()
 		plugin.reloadConfig()
@@ -64,9 +72,9 @@ class HitwConfig(private val plugin: HITWplugin) {
 		sizeX = cfg.getInt("wall.size-x", 14)
 		sizeY = cfg.getInt("wall.size-y", 5)
 		sizeZ = cfg.getInt("wall.size-z", 2)
-		spawnDistance = cfg.getInt("wall.spawn-distance", 7)
-		despawnDistance = cfg.getInt("wall.despawn-distance", 22)
-		fakeDespawnDistance = cfg.getInt("wall.fake-despawn-distance", 5)
+		spawnDistance = cfg.getInt("wall.spawn-distance", 11)
+		despawnDistance = cfg.getInt("wall.despawn-distance", 26)
+		fakeDespawnDistance = cfg.getInt("wall.fake-despawn-distance", 8)
 		followupRealGap = cfg.getInt("wall.followup-real-gap", 16)
 		pistonExtendTicks = cfg.getInt("wall.piston-extend-ticks", 2).coerceAtLeast(1)
 
@@ -94,6 +102,7 @@ class HitwConfig(private val plugin: HITWplugin) {
 		if (sizes.isNotEmpty()) {
 			shrinkSizes = sizes
 		}
+		loadMapSpawns(cfg)
 	}
 
 	fun profileIds(): Set<String> {
@@ -158,6 +167,58 @@ class HitwConfig(private val plugin: HITWplugin) {
 	fun saveMap(id: String) {
 		mapId = id
 		plugin.config.set("arena.map", id)
+		plugin.saveConfig()
+	}
+
+	fun saveDeathFallBlocks(blocks: Int) {
+		deathFallBlocks = blocks.coerceAtLeast(1)
+		plugin.config.set("death-fall-blocks", deathFallBlocks)
+		plugin.saveConfig()
+	}
+
+	fun spawnsFor(map: String = mapId): List<MapSpawn> = mapSpawns[map].orEmpty()
+
+	fun addSpawn(x: Int, z: Int, y: Int = 1, map: String = mapId) {
+		val list = mapSpawns.getOrPut(map) { ArrayList() }
+		list.add(MapSpawn(x, y, z))
+		writeSpawns(map)
+	}
+
+	fun removeSpawn(index: Int, map: String = mapId): Boolean {
+		val list = mapSpawns[map] ?: return false
+		if (index !in list.indices) return false
+		list.removeAt(index)
+		writeSpawns(map)
+		return true
+	}
+
+	fun clearSpawns(map: String = mapId) {
+		mapSpawns[map] = ArrayList()
+		writeSpawns(map)
+	}
+
+	private fun loadMapSpawns(cfg: FileConfiguration) {
+		val loaded = HashMap<String, MutableList<MapSpawn>>()
+		val maps = cfg.getConfigurationSection("maps") ?: return run { mapSpawns = loaded }
+		for (id in maps.getKeys(false)) {
+			val rows = maps.getMapList("$id.spawns")
+			val list = ArrayList<MapSpawn>()
+			for (row in rows) {
+				val x = (row["x"] as? Number)?.toInt() ?: continue
+				val z = (row["z"] as? Number)?.toInt() ?: continue
+				val y = (row["y"] as? Number)?.toInt() ?: 1
+				list.add(MapSpawn(x, y, z))
+			}
+			loaded[id] = list
+		}
+		mapSpawns = loaded
+	}
+
+	private fun writeSpawns(map: String) {
+		val list = mapSpawns[map].orEmpty().map { spawn ->
+			linkedMapOf("x" to spawn.x, "y" to spawn.y, "z" to spawn.z)
+		}
+		plugin.config.set("maps.$map.spawns", list)
 		plugin.saveConfig()
 	}
 

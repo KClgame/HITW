@@ -1,0 +1,9 @@
+{
+  "pack": {
+    "pack_format": 61,
+    "min_format": 61,
+    "max_format": 99999,
+    "supported_formats": { "min_inclusive": 61, "max_inclusive": 99999 },
+    "description": "HITW chat icons"
+  }
+}

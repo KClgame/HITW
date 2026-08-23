@@ -19,6 +19,12 @@ kotlin {
 }
 
 tasks {
+    // Keep the default jar from clobbering the shaded artifact (same filename).
+    jar {
+        archiveClassifier.set("unshaded")
+        enabled = false
+    }
+
     shadowJar {
         archiveClassifier.set("")
         duplicatesStrategy = DuplicatesStrategy.INCLUDE
@@ -33,7 +39,18 @@ tasks {
     runServer {
         minecraftVersion(libs.versions.minecraft.get())
         jvmArgs("-Xms2G", "-Xmx2G")
-        pluginJars.from(shadowJar)
+        // Only the shaded jar. A copy in run/plugins plus pluginJars.from made Paper
+        // load two Hitw jars ("Ambiguous plugin name") and overwrites while running
+        // then ClassNotFound Opening/ShapeBlocks.
+        pluginJars.setFrom(shadowJar)
+        doFirst {
+            val dir = file("run/plugins")
+            if (dir.isDirectory) {
+                dir.listFiles()
+                    ?.filter { it.isFile && it.name.endsWith(".jar", true) && it.name.startsWith("hitw", true) }
+                    ?.forEach { it.delete() }
+            }
+        }
     }
 
     processResources {

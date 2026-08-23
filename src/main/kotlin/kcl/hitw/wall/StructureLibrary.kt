@@ -9,17 +9,20 @@ class StructureLibrary(private val plugin: HITWplugin) {
 	private val walls = LinkedHashMap<String, Structure>()
 	private val byMap = LinkedHashMap<String, MutableMap<WallDifficulty, MutableList<String>>>()
 	private val platforms = HashMap<String, Array<Structure?>>()
+	private val transitions = HashMap<String, Array<Structure?>>()
 
 	fun load() {
 		walls.clear()
 		byMap.clear()
 		platforms.clear()
+		transitions.clear()
 		val root = plugin.dataFolder
 		root.mkdirs()
 		val wallDir = File(root, "walls")
 		val platformDir = File(root, "platforms")
 		wallDir.mkdirs()
 		platformDir.mkdirs()
+		extractBundled()
 
 		val manager = Bukkit.getStructureManager()
 		wallDir.listFiles { f -> f.isFile && f.extension.equals("nbt", true) }?.sortedBy { it.name }?.forEach { file ->
@@ -41,15 +44,19 @@ class StructureLibrary(private val plugin: HITWplugin) {
 
 		platformDir.listFiles { f -> f.isFile && f.extension.equals("nbt", true) }?.forEach { file ->
 			val parsed = parsePlatformName(file.nameWithoutExtension) ?: run {
-				plugin.logger.warning("Ignored platform '${file.name}' (need map_0 / map_1 / map_2)")
+				plugin.logger.warning("Ignored platform '${file.name}' (need map_0 / map_1 / map_2 or map_1_t / map_2_t)")
 				return@forEach
 			}
-			val (mapId, state) = parsed
-			val arr = platforms.getOrPut(mapId) { arrayOfNulls(3) }
 			file.inputStream().use { stream ->
-				arr[state] = manager.loadStructure(stream)
+				val structure = manager.loadStructure(stream)
+				if (parsed.transition) {
+					transitions.getOrPut(parsed.mapId) { arrayOfNulls(3) }[parsed.state] = structure
+					plugin.logger.info("Loaded platform transition ${parsed.mapId}_${parsed.state}_t")
+				} else {
+					platforms.getOrPut(parsed.mapId) { arrayOfNulls(3) }[parsed.state] = structure
+					plugin.logger.info("Loaded platform ${parsed.mapId} state ${parsed.state}")
+				}
 			}
-			plugin.logger.info("Loaded platform $mapId state $state")
 		}
 	}
 
@@ -73,12 +80,35 @@ class StructureLibrary(private val plugin: HITWplugin) {
 
 	fun hasPlatform(mapId: String, state: Int): Boolean = platform(mapId, state) != null
 
+	/** Copy jar-bundled classic walls/platforms if the file is not already on disk. */
+	private fun extractBundled() {
+		val index = plugin.getResource("defaults/index.txt") ?: return
+		index.bufferedReader().use { reader ->
+			reader.lineSequence().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }.forEach { rel ->
+				val dest = File(plugin.dataFolder, rel)
+				if (dest.exists()) return@forEach
+				dest.parentFile.mkdirs()
+				plugin.getResource("defaults/$rel")?.use { input ->
+					dest.outputStream().use { output -> input.copyTo(output) }
+				}
+				plugin.logger.info("Installed bundled $rel")
+			}
+		}
+	}
+
+	fun platformTransition(mapId: String, dest: Int): Structure? =
+		transitions[mapId]?.getOrNull(dest.coerceIn(0, 2))
+
+	fun hasPlatformTransition(mapId: String, dest: Int): Boolean =
+		platformTransition(mapId, dest) != null
+
 	fun mapLine(mapId: String): String {
 		val counts = WallDifficulty.entries.joinToString(" ") { d ->
 			"${d.id}=${wallsOf(mapId, d).size}"
 		}
 		val plat = (0..2).joinToString("/") { state -> if (hasPlatform(mapId, state)) "y" else "-" }
-		return "$mapId walls[$counts] platforms[$plat]"
+		val flash = listOf(0, 1, 2).joinToString("/") { dest -> if (hasPlatformTransition(mapId, dest)) "t$dest" else "-" }
+		return "$mapId walls[$counts] platforms[$plat] flash[$flash]"
 	}
 
 	companion object {
@@ -92,14 +122,23 @@ class StructureLibrary(private val plugin: HITWplugin) {
 			return mapId to difficulty
 		}
 
-		fun parsePlatformName(name: String): Pair<String, Int>? {
+		data class PlatformFile(val mapId: String, val state: Int, val transition: Boolean)
+
+		fun parsePlatformName(name: String): PlatformFile? {
 			val parts = name.split('_')
 			if (parts.size < 2) return null
+			if (parts.last().equals("t", ignoreCase = true) && parts.size >= 3) {
+				val state = parts[parts.size - 2].toIntOrNull() ?: return null
+				if (state !in 0..2) return null
+				val mapId = parts.dropLast(2).joinToString("_")
+				if (mapId.isEmpty()) return null
+				return PlatformFile(mapId, state, transition = true)
+			}
 			val state = parts.last().toIntOrNull() ?: return null
 			if (state !in 0..2) return null
 			val mapId = parts.dropLast(1).joinToString("_")
 			if (mapId.isEmpty()) return null
-			return mapId to state
+			return PlatformFile(mapId, state, transition = false)
 		}
 	}
 }

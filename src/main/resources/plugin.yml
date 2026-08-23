@@ -12,7 +12,7 @@ website: https://github.com/KClgame/HITW
 commands:
   hitw:
     description: Hole in the Wall admin commands
-    usage: /hitw <map <name>|maps|profile [name]|setorigin [x y z]|start|stop|pause|resume|reload|status|clear>
+    usage: /hitw <map|spawn|fall|start|stop|test|...>
     permission: hitw.admin
 
 permissions:

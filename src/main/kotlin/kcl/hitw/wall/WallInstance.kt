@@ -8,6 +8,7 @@ import org.bukkit.World
 import org.bukkit.block.Block
 import org.bukkit.block.data.Directional
 import org.bukkit.block.data.FaceAttachable
+import org.bukkit.block.data.type.Piston
 import org.bukkit.block.data.type.Switch
 import org.bukkit.util.Vector
 import java.util.UUID
@@ -16,24 +17,22 @@ import java.util.UUID
  * Strict piston cycle:
  * 1. Detect sticky pistons.
  * 2. Place a pressed wall stone button behind each piston **with block updates** so it extends.
- * 3. Wait [stepTicks].
+ * 3. Wait current interval (rush 2 until the near edge, else [cruiseTicks]).
  * 4. Force-clear piston body + arm + button (no drops, no break sound).
  * 5. Place the same-facing piston one block forward of the old body.
  * 6. Repeat.
  *
- * [stepsWalked] is owned by this wall only. A followup wall starts at 0 and must
- * travel [despawnDistance] (7+12+3) on its own before it is cleared.
+ * Parking, fake vanish, lifespan and return are owned by ClassicDirector.
  */
 class WallInstance(
 	val id: UUID,
-	val direction: WallDirection,
+	var direction: WallDirection,
 	val structureName: String,
-	val isFake: Boolean,
+	var isFake: Boolean,
 	val groupId: Int?,
-	val stepTicks: Int,
+	var cruiseTicks: Int,
+	var rush: Boolean,
 	val pistonExtendTicks: Int,
-	val fakeDespawnDistance: Int,
-	val despawnDistance: Int,
 	origin: Location,
 	val sizeX: Int,
 	val sizeY: Int,
@@ -51,6 +50,8 @@ class WallInstance(
 		private set
 	var phase: Phase = Phase.BUTTON
 		private set
+	var parked: Boolean = false
+		private set
 
 	private val pistons = ArrayList<Location>()
 	private val floorY: Int = this.origin.blockY - 1
@@ -63,7 +64,26 @@ class WallInstance(
 		}
 	}
 
+	fun interval(): Int = if (rush && stepsWalked < 11) 2 else cruiseTicks
+
+	fun park() {
+		parked = true
+	}
+
+	fun unpark() {
+		parked = false
+		phase = Phase.BUTTON
+		ticksLeft = 0
+	}
+
+	fun rewriteSteps(steps: Int) {
+		stepsWalked = steps.coerceAtLeast(0)
+	}
+
 	fun tick(): Result {
+		if (parked) {
+			return Result.ALIVE
+		}
 		if (ticksLeft > 0) {
 			ticksLeft--
 			return Result.ALIVE
@@ -73,31 +93,66 @@ class WallInstance(
 				detectPistons()
 				if (pistons.isEmpty()) {
 					clearOwnBlocks()
-					return if (isFake) Result.FAKE_DESPAWN else Result.FINISHED
+					return Result.DESTROYED
 				}
 				placeButtonsBehindPistons()
 				playExtendSounds()
 				phase = Phase.WAIT
-				ticksLeft = stepTicks
+				ticksLeft = interval()
 				Result.ALIVE
 			}
 			Phase.WAIT -> {
 				advancePistons()
 				stepsWalked++
 				origin.add(direction.travel)
-				if (isFake && stepsWalked >= fakeDespawnDistance) {
-					clearOwnBlocks()
-					return Result.FAKE_DESPAWN
-				}
-				if (!isFake && stepsWalked >= despawnDistance) {
-					clearOwnBlocks()
-					return Result.FINISHED
-				}
 				phase = Phase.BUTTON
 				ticksLeft = 1
-				Result.ALIVE
+				Result.STEPPED
 			}
 		}
+	}
+
+	/**
+	 * Place reverse pistons two blocks in front of the current bodies, drop the
+	 * old pistons, switch [direction], and rebase [origin] onto the shifted
+	 * 14x5x2 (new pistons + existing slime).
+	 *
+	 * Return runs after a finished step, so pistons are retracted: the block in
+	 * front is slime, not a head. Do not use [forceClearPistonArmBodyButton].
+	 */
+	fun reverseToOpposite(writtenSteps: Int) {
+		detectPistons()
+		val world = origin.world ?: return
+		val oldDir = direction
+		val newDir = oldDir.opposite()
+		val bounds = footprintBounds()
+		val placed = ArrayList<Location>(pistons.size)
+		for (piston in pistons.toList()) {
+			val target = piston.clone().add(oldDir.travel.clone().multiply(2.0))
+			SilentBlocks.air(world.getBlockAt(piston.clone().subtract(oldDir.travel)))
+			SilentBlocks.air(world.getBlockAt(piston))
+			val data = Material.STICKY_PISTON.createBlockData() as Piston
+			data.facing = newDir.pistonFace
+			data.isExtended = false
+			SilentBlocks.setSilent(world.getBlockAt(target), data)
+			placed.add(target)
+		}
+		pistons.clear()
+		pistons.addAll(placed)
+		direction = newDir
+		val sx = oldDir.travel.blockX
+		val sz = oldDir.travel.blockZ
+		origin = originCorner(
+			newDir,
+			bounds.minX + sx,
+			bounds.maxX + sx,
+			bounds.minZ + sz,
+			bounds.maxZ + sz
+		)
+		rush = false
+		stepsWalked = writtenSteps.coerceAtLeast(0)
+		phase = Phase.BUTTON
+		ticksLeft = 1
 	}
 
 	fun clearVolume() {
@@ -135,6 +190,43 @@ class WallInstance(
 		WallDirection.SOUTH -> -x to -z
 		WallDirection.EAST -> -z to x
 		WallDirection.WEST -> z to -x
+	}
+
+	private data class Bounds(val minX: Int, val maxX: Int, val minZ: Int, val maxZ: Int)
+
+	private fun originCorner(dir: WallDirection, minX: Int, maxX: Int, minZ: Int, maxZ: Int): Location {
+		val world = origin.world
+		return Location(
+			world,
+			when (dir) {
+				WallDirection.NORTH, WallDirection.WEST -> minX.toDouble()
+				WallDirection.SOUTH, WallDirection.EAST -> maxX.toDouble()
+			},
+			origin.y,
+			when (dir) {
+				WallDirection.NORTH, WallDirection.EAST -> minZ.toDouble()
+				WallDirection.SOUTH, WallDirection.WEST -> maxZ.toDouble()
+			}
+		)
+	}
+
+	private fun footprintBounds(): Bounds {
+		var minX = Int.MAX_VALUE
+		var maxX = Int.MIN_VALUE
+		var minZ = Int.MAX_VALUE
+		var maxZ = Int.MIN_VALUE
+		for (x in 0 until sizeX) {
+			for (z in 0 until sizeZ) {
+				val (rx, rz) = rotate(x, z)
+				val wx = origin.blockX + rx
+				val wz = origin.blockZ + rz
+				if (wx < minX) minX = wx
+				if (wx > maxX) maxX = wx
+				if (wz < minZ) minZ = wz
+				if (wz > maxZ) maxZ = wz
+			}
+		}
+		return Bounds(minX, maxX, minZ, maxZ)
 	}
 
 	private fun detectPistons() {
@@ -241,5 +333,5 @@ class WallInstance(
 		SilentBlocks.air(block)
 	}
 
-	enum class Result { ALIVE, FAKE_DESPAWN, FINISHED }
+	enum class Result { ALIVE, STEPPED, DESTROYED }
 }

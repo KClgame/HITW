@@ -26,8 +26,9 @@ class WallSpawner(
 		structureId: String,
 		isFake: Boolean,
 		groupId: Int?,
-		stepTicks: Int,
-		behindSteps: Int
+		cruiseTicks: Int,
+		rush: Boolean,
+		behindSteps: Int = 0
 	): WallInstance? {
 		val structure = library.wall(structureId) ?: return null
 		val origin = spawnOrigin(direction, config.spawnDistance + behindSteps) ?: return null
@@ -46,10 +47,9 @@ class WallSpawner(
 			structureName = structureId,
 			isFake = isFake,
 			groupId = groupId,
-			stepTicks = stepTicks,
+			cruiseTicks = cruiseTicks,
+			rush = rush,
 			pistonExtendTicks = config.pistonExtendTicks,
-			fakeDespawnDistance = config.fakeDespawnDistance,
-			despawnDistance = config.despawnDistance,
 			origin = origin,
 			sizeX = config.sizeX,
 			sizeY = config.sizeY,
@@ -65,6 +65,45 @@ class WallSpawner(
 			?: return false
 		structure.place(origin, false, StructureRotation.NONE, Mirror.NONE, 0, 1f, Random())
 		return true
+	}
+
+	fun hasTransition(dest: Int): Boolean =
+		library.hasPlatformTransition(config.mapId, dest) ||
+			library.hasPlatformTransition(config.platformId, dest)
+
+	fun placeTransition(dest: Int): Boolean {
+		val origin = config.origin() ?: return false
+		val structure = library.platformTransition(config.mapId, dest)
+			?: library.platformTransition(config.platformId, dest)
+			?: return false
+		val at = if (dest == 0) {
+			origin.clone().add(-1.0, 0.0, -1.0)
+		} else {
+			origin
+		}
+		structure.place(at, false, StructureRotation.NONE, Mirror.NONE, 0, 1f, Random())
+		return true
+	}
+
+	/** Remove the 14x4x14 opening barrier cage around the 12x12 floor. */
+	fun clearOpeningCage() {
+		val world = config.world() ?: return
+		val minX = config.originX - 1
+		val maxX = config.originX + 12
+		val minY = config.originY
+		val maxY = config.originY + 3
+		val minZ = config.originZ - 1
+		val maxZ = config.originZ + 12
+		for (y in minY..maxY) {
+			for (x in minX..maxX) {
+				for (z in minZ..maxZ) {
+					val block = world.getBlockAt(x, y, z)
+					if (block.type == Material.BARRIER) {
+						SilentBlocks.air(block)
+					}
+				}
+			}
+		}
 	}
 
 	/**
@@ -313,34 +352,19 @@ class WallSpawner(
 		val maxY = config.originY + config.sizeY + 4
 		val minZ = config.originZ - margin
 		val maxZ = config.originZ + 11 + margin
-		val wipe = setOf(
-			Material.SLIME_BLOCK,
-			Material.STICKY_PISTON,
-			Material.PISTON,
-			Material.PISTON_HEAD,
-			Material.MOVING_PISTON,
-			Material.STONE_BUTTON,
-			Material.WAXED_WEATHERED_CUT_COPPER,
-			Material.WAXED_WEATHERED_CUT_COPPER_SLAB,
-			Material.WAXED_WEATHERED_CUT_COPPER_STAIRS,
-			Material.OAK_STAIRS,
-			Material.OAK_SLAB,
-			Material.OAK_FENCE,
-			Material.NETHER_BRICK_FENCE,
-			Material.IRON_TRAPDOOR,
-			Material.COBBLESTONE_WALL
-		)
 		for (y in minY..maxY) {
 			for (x in minX..maxX) {
 				for (z in minZ..maxZ) {
 					val block = world.getBlockAt(x, y, z)
-					if (block.type in wipe) {
+					if (isArenaDebris(block.type)) {
 						SilentBlocks.air(block)
 					}
 				}
 			}
 		}
 	}
+
+	private fun isArenaDebris(type: Material): Boolean = type in ARENA_DEBRIS
 
 	private fun wipePlaced(origin: Location, direction: WallDirection) {
 		val world = origin.world ?: return
@@ -359,5 +383,21 @@ class WallSpawner(
 				}
 			}
 		}
+	}
+
+	companion object {
+		private val ARENA_DEBRIS = setOf(
+			Material.SLIME_BLOCK,
+			Material.WAXED_WEATHERED_CUT_COPPER,
+			Material.WAXED_WEATHERED_CUT_COPPER_SLAB,
+			Material.WAXED_WEATHERED_CUT_COPPER_STAIRS,
+			Material.IRON_TRAPDOOR,
+			Material.BAMBOO_FENCE,
+			Material.STICKY_PISTON,
+			Material.PISTON_HEAD,
+			Material.MOVING_PISTON,
+			Material.BLACKSTONE_WALL,
+			Material.STONE_BUTTON
+		)
 	}
 }

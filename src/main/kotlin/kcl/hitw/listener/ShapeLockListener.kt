@@ -25,7 +25,7 @@ class ShapeLockListener(private val plugin: HITWplugin) : Listener {
 
 	@EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
 	fun onPhysics(event: BlockPhysicsEvent) {
-		if (!plugin.session.running) return
+		if (!plugin.session.running || plugin.session.opening) return
 		if (!ShapeBlocks.isLocked(event.block.type)) return
 		if (!inPlayVolume(event.block)) return
 		event.isCancelled = true
@@ -33,7 +33,7 @@ class ShapeLockListener(private val plugin: HITWplugin) : Listener {
 
 	@EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
 	fun onPistonExtend(event: BlockPistonExtendEvent) {
-		if (!plugin.session.running) return
+		if (!plugin.session.running || plugin.session.opening) return
 		if (!inPlayVolume(event.block)) return
 		val face = event.direction
 		val saved = ArrayList<Pair<Location, BlockData>>()

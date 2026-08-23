@@ -16,6 +16,19 @@ enum class WallDirection(
 	SOUTH(Vector(0, 0, 1), BlockFace.SOUTH, Vector(0, 0, -1), BlockFace.NORTH, StructureRotation.CLOCKWISE_180),
 	WEST(Vector(-1, 0, 0), BlockFace.WEST, Vector(1, 0, 0), BlockFace.EAST, StructureRotation.COUNTERCLOCKWISE_90);
 
+	fun opposite(): WallDirection = when (this) {
+		NORTH -> SOUTH
+		SOUTH -> NORTH
+		EAST -> WEST
+		WEST -> EAST
+	}
+
+	/** The two adjacent sides (north → east/west). Never the opposite. */
+	fun sides(): List<WallDirection> = when (this) {
+		NORTH, SOUTH -> listOf(EAST, WEST)
+		EAST, WEST -> listOf(NORTH, SOUTH)
+	}
+
 	companion object {
 		fun random(random: java.util.Random = java.util.Random()): WallDirection =
 			entries[random.nextInt(entries.size)]
