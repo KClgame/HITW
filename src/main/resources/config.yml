@@ -21,6 +21,7 @@ wall:
   despawn-distance: 26
   fake-despawn-distance: 8
   followup-real-gap: 16
+  # Unused by the cycle. speed values are the full step (button + extend + advance).
   piston-extend-ticks: 2
 
 chance:
@@ -49,14 +50,16 @@ profiles:
   default:
     mode: timed
     timed-seconds: 210
+    # 0s start · 30/60/90/120/150/180s 加速 · 60/105/150s 加难度 · 70/140s 缩圈 · 210s tied
     speed:
-      start: 8
+      # Full step ticks (includes piston extend). 10 = 2 blocks/s, 4 = 5 blocks/s.
+      start: 10
       times:  [30, 60, 90, 120, 150, 180]
-      values: [7,  6,  5,  4,   3,   2]
+      values: [9,  8,  7,  6,   5,   4]
     difficulty:
       start: easy
       order: [easy, medium, difficult, extreme]
-      times: [60, 120, 150]
+      times: [60, 105, 150]
       weights:
         easy:
           easy: 100
@@ -76,14 +79,14 @@ profiles:
       interval-seconds: 70
       times: [70, 140]
 
-  # Speed-check: every 30s, 10 → 2. Difficulty/shrink inherit from default.
+  # Speed-check: every 30s, 12 → 4 full-step ticks. Difficulty/shrink inherit from default.
   test:
     mode: timed
     timed-seconds: 270
     speed:
-      start: 10
+      start: 12
       times:  [30, 60, 90, 120, 150, 180, 210, 240]
-      values: [9,  8,  7,  6,   5,   4,   3,   2]
+      values: [11, 10, 9,  8,   7,   6,   5,   4]
 
 shrink-sizes:
   0: 12

@@ -35,13 +35,13 @@ class HitwConfig(private val plugin: HITWplugin) {
 	var deathFallBlocks: Int = 5
 
 	var profileId: String = "default"
-	var speedStart: Int = 8
+	var speedStart: Int = 10
 	var speedTimes: List<Int> = listOf(30, 60, 90, 120, 150, 180)
-	var speedValues: List<Int> = listOf(7, 6, 5, 4, 3, 2)
+	var speedValues: List<Int> = listOf(9, 8, 7, 6, 5, 4)
 
 	var difficultyStart: WallDifficulty = WallDifficulty.EASY
 	var difficultyOrder: List<WallDifficulty> = WallDifficulty.entries.toList()
-	var difficultyTimes: List<Int> = listOf(60, 120, 150)
+	var difficultyTimes: List<Int> = listOf(60, 105, 150)
 	var difficultyWeights: Map<WallDifficulty, Map<WallDifficulty, Int>> = defaultWeights()
 
 	var shrinkTimes: List<Int> = listOf(70, 140)
@@ -128,7 +128,7 @@ class HitwConfig(private val plugin: HITWplugin) {
 				value = speedValues[index]
 			}
 		}
-		return value.coerceIn(2, 20)
+		return value.coerceIn(4, 20)
 	}
 
 	fun difficultyAt(elapsedSeconds: Int): WallDifficulty {
@@ -251,11 +251,12 @@ class HitwConfig(private val plugin: HITWplugin) {
 		timedSeconds = number("timed-seconds", 210)
 
 		val speed = child("speed")
-		speedStart = (speed?.getInt("start") ?: root.getInt("speed.start", 8)).coerceIn(2, 20)
+		speedStart = (speed?.getInt("start") ?: root.getInt("speed.start", 10)).coerceIn(4, 20)
 		speedTimes = speed?.getIntegerList("times")?.ifEmpty { null }
 			?: ints("speed.times").ifEmpty { listOf(30, 60, 90, 120, 150, 180) }
-		speedValues = speed?.getIntegerList("values")?.ifEmpty { null }
-			?: ints("speed.values").ifEmpty { listOf(7, 6, 5, 4, 3, 2) }
+		speedValues = (speed?.getIntegerList("values")?.ifEmpty { null }
+			?: ints("speed.values").ifEmpty { listOf(9, 8, 7, 6, 5, 4) })
+			.map { it.coerceIn(4, 20) }
 
 		val difficulty = child("difficulty")
 		difficultyStart = WallDifficulty.parse(difficulty?.getString("start") ?: "easy") ?: WallDifficulty.EASY
@@ -266,7 +267,7 @@ class HitwConfig(private val plugin: HITWplugin) {
 			orderRaw.mapNotNull { WallDifficulty.parse(it) }.ifEmpty { WallDifficulty.entries.toList() }
 		}
 		difficultyTimes = difficulty?.getIntegerList("times")?.ifEmpty { null }
-			?: listOf(60, 120, 150)
+			?: listOf(60, 105, 150)
 		difficultyWeights = loadWeights(difficulty)
 
 		val shrink = child("shrink")

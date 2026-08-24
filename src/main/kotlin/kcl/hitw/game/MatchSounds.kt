@@ -28,9 +28,11 @@ class MatchSounds(private val plugin: JavaPlugin) {
 
 	fun tick() = play(TICK, Sound.Source.PLAYER)
 
+	fun roundEnd() = play(ROUND_END, Sound.Source.PLAYER)
+
 	fun objectiveEliminated(player: Player) {
 		player.playSound(Sound.sound(Key.key(OBJECTIVE_ELIM), Sound.Source.PLAYER, 1.0f, 1.0f))
-		play(TEAM_ELIM, Sound.Source.PLAYER)
+		player.playSound(Sound.sound(Key.key(TEAM_ELIM), Sound.Source.PLAYER, 1.0f, 1.0f))
 	}
 
 	fun earlyElimination(player: Player) {
@@ -117,6 +119,7 @@ class MatchSounds(private val plugin: JavaPlugin) {
 		const val SPEED = "mcc:games.global.speed_increase"
 		const val DIFFICULTY = "mcc:games.global.difficulty_increase"
 		const val TICK = "mcc:games.global.timer.tick.normal"
+		const val ROUND_END = "mcc:games.global.timer.round_end"
 		const val EARLY_ELIM = "mcc:games.global.early_elimination"
 		const val OBJECTIVE_ELIM = "mcc:games.global.objective.eliminated"
 		const val TEAM_ELIM = "mcc:games.global.objective.team_eliminated"

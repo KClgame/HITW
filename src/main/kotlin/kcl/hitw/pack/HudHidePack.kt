@@ -6,7 +6,7 @@ import java.security.MessageDigest
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
-/** Writes the overlay pack that blanks vanilla hearts and hunger. Use it as the server resource pack. */
+/** Server pack: blank hearts/hunger plus HITW `hitw:icon` glyphs. */
 object HudHidePack {
 	fun export(plugin: HITWplugin): Pair<File, String> {
 		val out = File(plugin.dataFolder, "hitw-hud-hide.zip")
@@ -18,6 +18,12 @@ object HudHidePack {
 			HUD_PATHS.forEach { path ->
 				zip.putNextEntry(ZipEntry(path))
 				zip.write(EMPTY_PNG)
+				zip.closeEntry()
+			}
+			ICON_RESOURCES.forEach { path ->
+				val stream = plugin.getResource("resourcepack/$path") ?: return@forEach
+				zip.putNextEntry(ZipEntry(path))
+				stream.use { it.copyTo(zip) }
 				zip.closeEntry()
 			}
 		}
@@ -33,7 +39,7 @@ object HudHidePack {
     "min_format": 61,
     "max_format": 99999,
     "supported_formats": { "min_inclusive": 61, "max_inclusive": 99999 },
-    "description": "HITW hide health and hunger bars"
+    "description": "HITW HUD hide + chat icons v1.1.0"
   }
 }
 """
@@ -48,6 +54,15 @@ object HudHidePack {
 		0x0D, 0x0A, 0x2D, 0xB4.toByte(),
 		0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44,
 		0xAE.toByte(), 0x42, 0x60, 0x82.toByte()
+	)
+
+	private val ICON_RESOURCES: List<String> = listOf(
+		"assets/hitw/font/icon.json",
+		"assets/hitw/textures/font/icon_hitw.png",
+		"assets/hitw/textures/font/icon_tick.png",
+		"assets/hitw/textures/font/icon_warning.png",
+		"assets/hitw/textures/font/icon_skull.png",
+		"assets/hitw/textures/font/icon_points.png"
 	)
 
 	private val HUD_PATHS: List<String> = buildList {

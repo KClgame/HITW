@@ -1,5 +1,18 @@
 # Changelog
 
+## v1.1.1
+
+- 聊天图标改用服务器包字体 `hitw:icon` 专属编码（不再跟 MCCI `mcc:icon` 码点）
+  - U+E000 HITW · U+E001 tick · U+E002 warning · U+E003 skull · U+E004 points
+- 开局极限模式 + 饥饿效果
+- 速度档为整步 tick（含活塞伸出）：开局 10（2 blocks/s）→ 9 → 8 → 7 → 6 → 5 → 4（5 blocks/s）
+- 石质按钮一次放下即为按下，给活塞供电
+- default 进程：0s 开局，30/60/90/120/150/180s 加速，60/105/150s 加难度，70/140s 缩圈，210s tied
+- Game Over 额外播 `mcc:games.global.timer.round_end`
+- 服务器资源包 v1.1.0（HUD 隐藏 + `hitw:icon`）：https://github.com/KClgame/resource/releases/tag/v1.1.0
+
+接下来：`trapsystem`，出墙规律拟合。见 [`docs/TODO.md`](docs/TODO.md)。
+
 ## v1.1.0
 
 第一个可玩的 **classic demo**。

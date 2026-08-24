@@ -39,7 +39,7 @@ class GameSession(
 		private set
 	var shrinkState: Int = 0
 		private set
-	var currentStepTicks: Int = 8
+	var currentStepTicks: Int = 10
 		private set
 	var currentDifficulty: WallDifficulty = WallDifficulty.EASY
 		private set
@@ -74,6 +74,7 @@ class GameSession(
 	private val sounds = MatchSounds(plugin)
 	private val pendingElimSound = HashSet<UUID>()
 	private val savedGameModes = HashMap<UUID, GameMode>()
+	private var savedHardcore: Boolean? = null
 
 	fun start(timed: Boolean): Boolean {
 		stop(announce = false)
@@ -222,8 +223,8 @@ class GameSession(
 		paused = false
 		alive.clear()
 		pendingElimSound.clear()
-		clearJumpBoost()
-		restoreGameModes()
+		clearMatchEffects()
+		restoreMatchMode()
 		if (announce) {
 			broadcast("HITW ended. Walls dodged: $survivedWalls")
 		}
@@ -249,7 +250,7 @@ class GameSession(
 				.forEach { target.sendMessage(it) }
 		}
 		broadcast("${player.name} is out. Score: $survivedWalls")
-		clearJumpBoost(player)
+		clearMatchEffects(player)
 		if (!fromQuit) {
 			playEliminationBurst(player)
 		}
@@ -319,6 +320,11 @@ class GameSession(
 	}
 
 	private fun applyMatchMode() {
+		val world = config.world()
+		if (world != null && savedHardcore == null) {
+			savedHardcore = world.isHardcore
+			world.isHardcore = true
+		}
 		Bukkit.getOnlinePlayers().forEach { player ->
 			savedGameModes.putIfAbsent(player.uniqueId, player.gameMode)
 			player.gameMode = GameMode.SURVIVAL
@@ -326,19 +332,33 @@ class GameSession(
 			player.saturation = 0f
 			player.exhaustion = 0f
 			player.health = player.getAttribute(Attribute.MAX_HEALTH)?.value ?: 20.0
+			player.addPotionEffect(hungerEffect())
 		}
 	}
 
-	private fun restoreGameModes() {
+	private fun restoreMatchMode() {
+		savedHardcore?.let { flag ->
+			config.world()?.isHardcore = flag
+			savedHardcore = null
+		}
 		savedGameModes.forEach { (id, mode) ->
 			Bukkit.getPlayer(id)?.gameMode = mode
 		}
 		savedGameModes.clear()
 	}
 
+	private fun hungerEffect() = PotionEffect(
+		PotionEffectType.HUNGER,
+		PotionEffect.INFINITE_DURATION,
+		0,
+		true,
+		false,
+		false
+	)
+
 	private fun giveJumpBoost() {
 		if (!running) return
-		val effect = PotionEffect(
+		val jump = PotionEffect(
 			PotionEffectType.JUMP_BOOST,
 			PotionEffect.INFINITE_DURATION,
 			1,
@@ -346,15 +366,23 @@ class GameSession(
 			false,
 			false
 		)
-		Bukkit.getOnlinePlayers().forEach { it.addPotionEffect(effect) }
+		val hunger = hungerEffect()
+		Bukkit.getOnlinePlayers().forEach { player ->
+			player.addPotionEffect(jump)
+			player.addPotionEffect(hunger)
+		}
 	}
 
-	private fun clearJumpBoost(player: Player? = null) {
+	private fun clearMatchEffects(player: Player? = null) {
 		if (player != null) {
 			player.removePotionEffect(PotionEffectType.JUMP_BOOST)
+			player.removePotionEffect(PotionEffectType.HUNGER)
 			return
 		}
-		Bukkit.getOnlinePlayers().forEach { it.removePotionEffect(PotionEffectType.JUMP_BOOST) }
+		Bukkit.getOnlinePlayers().forEach {
+			it.removePotionEffect(PotionEffectType.JUMP_BOOST)
+			it.removePotionEffect(PotionEffectType.HUNGER)
+		}
 	}
 
 	fun clearField() {
@@ -532,8 +560,8 @@ class GameSession(
 		plugin.logger.info("Round over. Winners: ${winners.joinToString { it.name }}")
 		alive.clear()
 		pendingElimSound.clear()
-		clearJumpBoost()
-		restoreGameModes()
+		clearMatchEffects()
+		restoreMatchMode()
 	}
 
 	private fun scheduleRecap(action: () -> Unit) {
@@ -599,6 +627,7 @@ class GameSession(
 
 	/** Match-over chat only: Game Winner(s) + Game Over. */
 	fun broadcastGameOver(winners: List<Player>) {
+		sounds.roundEnd()
 		val names = winners.filter { it.isOnline }
 		Bukkit.getOnlinePlayers().forEach { player ->
 			player.sendMessage(RoundEnd.winnersLine(names))

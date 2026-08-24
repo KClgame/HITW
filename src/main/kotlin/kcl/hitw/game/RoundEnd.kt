@@ -16,24 +16,14 @@ object RoundEnd {
 	private val RED = TextColor.color(0xFF5555)
 	private val WHITE = NamedTextColor.WHITE
 
-	/** MCCI `mcc:icon` — HITW small, score_point (same art as session settings score.png). */
-	private const val HITW = "\uE151"
-	private const val SCORE = "\uE2F4"
-	/** MCCI `mcc:icon` tick_small.png, chat-aligned (ascent 7). */
-	private const val TICK_SMALL = "\uE3A9"
-	/** MCCI `mcc:icon` skull_small.png (`U+E2FC`). */
-	private const val SKULL_SMALL = "\uE2FC"
-	/** MCCI `mcc:icon` breakdown.png (`U+E01E` in `assets/mcc/font/icon.json`). */
+	/** MCCI `mcc:icon` breakdown.png (`U+E01E`). */
 	private const val ARROW = "\uE01E"
 	/**
 	 * MCCI `minecraft:padding` (invisible): U+E00B +20px, U+E002 +2px, U+E01E -6px = 16px indent.
 	 */
 	private const val STAT_INDENT = "\uE00B\uE002\uE01E"
 
-	private fun mccIcon(char: String): Component =
-		Component.text(char).font(MCC_ICON).color(NamedTextColor.WHITE)
-
-	private fun hitwIcon(): Component = mccIcon(HITW)
+	private fun hitwIcon(): Component = HitwIcons.glyph(HitwIcons.HITW)
 
 	private fun text(value: String, color: TextColor): Component =
 		Component.text(value).font(VANILLA).color(color)
@@ -53,7 +43,7 @@ object RoundEnd {
 			.append(gap())
 			.append(text("[", GRAY))
 			.append(text("+70", NamedTextColor.WHITE))
-			.append(mccIcon(SCORE))
+			.append(HitwIcons.glyph(HitwIcons.POINTS))
 			.append(text("]", GRAY))
 
 	fun standByLine(): Component =
@@ -98,7 +88,7 @@ object RoundEnd {
 		outlived: Int
 	): List<Component> = listOf(
 		text("[", LIME)
-			.append(Component.text(TICK_SMALL).font(MCC_ICON).color(WHITE))
+			.append(HitwIcons.glyph(HitwIcons.TICK))
 			.append(text("]", LIME))
 			.append(gap())
 			.append(text(playerName, WHITE))
@@ -115,7 +105,7 @@ object RoundEnd {
 		outlived: Int
 	): List<Component> = listOf(
 		text("[", RED)
-			.append(Component.text(SKULL_SMALL).font(MCC_ICON).color(WHITE))
+			.append(HitwIcons.glyph(HitwIcons.SKULL))
 			.append(text("]", RED))
 			.append(gap())
 			.append(text(playerName, WHITE))

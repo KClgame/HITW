@@ -2,14 +2,14 @@
 
 Paper **26.2** 的 Hole in the Wall 小游戏。作者 **KCl**。
 
-**v1.1.0 是第一个可玩的 demo**：自带 **classic** 墙和平台，限时开局有 MCC 式倒计时、出墙、缩圈、淘汰结算。
+**v1.1.1**：classic demo + 服务器包 `hitw:icon` 专属聊天图标。
 
 [![Paper](https://img.shields.io/badge/Paper-26.2-blue)](https://papermc.io/)
 [![Java](https://img.shields.io/badge/Java-25-orange)](https://adoptium.net/)
 [![License](https://img.shields.io/badge/license-CC0-lightgrey)](LICENSE)
 
 **插件仓库：** https://github.com/KClgame/HITW  
-**HUD 资源包：** https://github.com/KClgame/resource/releases/tag/v1.0.0
+**HUD 资源包：** https://github.com/KClgame/resource/releases/tag/v1.1.0
 
 从零开一局：[`docs/使用手册.md`](docs/使用手册.md)  
 Classic 出墙规则：[`docs/出墙逻辑.md`](docs/出墙逻辑.md)
@@ -42,13 +42,13 @@ Kotlin 标准库已打进 jar。
 
 ## 安装
 
-1. 从 [Releases](https://github.com/KClgame/HITW/releases) 下载 `hitw-1.1.0.jar`，或：
+1. 从 [Releases](https://github.com/KClgame/HITW/releases) 下载 `hitw-1.1.1.jar`，或：
 
    ```bat
    gradlew.bat build -x test
    ```
 
-2. 把 `build/libs/hitw-1.1.0.jar` 放到 Paper 的 `plugins/`。
+2. 把 `build/libs/hitw-1.1.1.jar` 放到 Paper 的 `plugins/`。
 3. 启动一次。插件会把自带 classic 墙/平台写到 `plugins/Hitw/walls/` 和 `platforms/`（已有同名文件不覆盖）。
 4. 客户端启用 **MCCI** 材质。
 5. （可选）服务器资源包藏 HUD，见下方。
@@ -64,8 +64,8 @@ IDEA：Gradle wrapper **9.7**，任务 `runServer`，26.2 客户端连 `127.0.0.
 插件**不会**在对局里动态推包。用 `server.properties` 固定加载：
 
 ```properties
-resource-pack=https://github.com/KClgame/resource/releases/download/v1.0.0/hitw-hud-hide.zip
-resource-pack-sha1=930baa8296ea5ca7420cad382aa5811e2622eba4
+resource-pack=https://github.com/KClgame/resource/releases/download/v1.1.0/hitw-hud-hide.zip
+resource-pack-sha1=6e6076bf141b24ef540d63f81d428805c4f6f7c8
 require-resource-pack=true
 ```
 
@@ -118,15 +118,17 @@ require-resource-pack=true
 | `death-fall-blocks` | 5 | 平台以下多少格淘汰 |
 | `timed-seconds` | 210 | 限时秒数 |
 
-Classic 出墙细节见 `docs/出墙逻辑.md`。
+Classic 出墙细节见 [`docs/出墙逻辑.md`](docs/出墙逻辑.md)。
+
+接下来：[`docs/TODO.md`](docs/TODO.md)（trapsystem、出墙规律拟合）。
 
 ---
 
 ## English
 
-Paper **26.2** Hole in the Wall by **KCl**. **v1.1.0** is the first playable demo with bundled **classic** walls and platforms.
+Paper **26.2** Hole in the Wall by **KCl**. **v1.1.1** keeps the classic demo and adds HITW-owned chat icons plus the 10→4 tick speed ladder.
 
-Timed start plays an MCC-style intro, then walls. Drop off the platform to eliminate. Client should use the MCCI resource pack for icons/sounds. Optional server pack hides vanilla health/hunger: see the GitHub release URL above.
+Timed start plays an MCC-style intro, then walls. Drop off the platform to eliminate. Client should use the MCCI resource pack for icons/sounds. Server pack hides vanilla health/hunger and supplies `hitw:icon`. Next: trapsystem, spawn-pattern fitting.
 
 Stand on the min corner of a 12×12 floor, `/hitw setorigin`, `/hitw spawn add`, `/hitw start timed`.
 

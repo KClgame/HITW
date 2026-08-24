@@ -16,11 +16,14 @@ import java.util.UUID
 /**
  * Strict piston cycle:
  * 1. Detect sticky pistons.
- * 2. Place a pressed wall stone button behind each piston **with block updates** so it extends.
- * 3. Wait current interval (rush 2 until the near edge, else [cruiseTicks]).
+ * 2. Place a **pressed** wall stone button behind each piston (block updates) so it extends.
+ * 3. Wait so the full step (button + extend + advance) equals [cruiseTicks].
  * 4. Force-clear piston body + arm + button (no drops, no break sound).
  * 5. Place the same-facing piston one block forward of the old body.
- * 6. Repeat.
+ * 6. Repeat immediately (no extra idle tick).
+ *
+ * [cruiseTicks] is the whole step in game ticks (BUTTON + piston wait + WAIT).
+ * Default start 10 → 2 blocks/s; last stage 4 → 5 blocks/s. Rush uses a 4-tick step.
  *
  * Parking, fake vanish, lifespan and return are owned by ClassicDirector.
  */
@@ -64,7 +67,10 @@ class WallInstance(
 		}
 	}
 
-	fun interval(): Int = if (rush && stepsWalked < 11) 2 else cruiseTicks
+	fun interval(): Int {
+		val period = if (rush && stepsWalked < 11) minOf(RUSH_PERIOD, cruiseTicks) else cruiseTicks
+		return (period - PHASE_OVERHEAD).coerceAtLeast(0)
+	}
 
 	fun park() {
 		parked = true
@@ -106,7 +112,7 @@ class WallInstance(
 				stepsWalked++
 				origin.add(direction.travel)
 				phase = Phase.BUTTON
-				ticksLeft = 1
+				ticksLeft = 0
 				Result.STEPPED
 			}
 		}
@@ -152,7 +158,7 @@ class WallInstance(
 		rush = false
 		stepsWalked = writtenSteps.coerceAtLeast(0)
 		phase = Phase.BUTTON
-		ticksLeft = 1
+		ticksLeft = 0
 	}
 
 	fun clearVolume() {
@@ -294,8 +300,6 @@ class WallInstance(
 			val button = Material.STONE_BUTTON.createBlockData() as Switch
 			button.facing = direction.buttonFace
 			button.attachedFace = FaceAttachable.AttachedFace.WALL
-			button.isPowered = false
-			SilentBlocks.setUpdating(buttonBlock, button)
 			button.isPowered = true
 			SilentBlocks.setUpdating(buttonBlock, button)
 		}
@@ -334,4 +338,11 @@ class WallInstance(
 	}
 
 	enum class Result { ALIVE, STEPPED, DESTROYED }
+
+	companion object {
+		/** BUTTON tick + WAIT tick; the rest of [cruiseTicks] is piston-extend wait. */
+		const val PHASE_OVERHEAD: Int = 2
+		/** Rush full-step period until the near edge. */
+		const val RUSH_PERIOD: Int = 4
+	}
 }
