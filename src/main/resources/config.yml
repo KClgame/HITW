@@ -9,6 +9,11 @@ arena:
     x: 0
     y: 64
     z: 0
+  # Optional. World spawn when joining the save (block center).
+  # join-spawn:
+  #   x: 255.5
+  #   y: 75
+  #   z: 285.5
   map: classic
   platform: default
 
@@ -41,7 +46,11 @@ death-fall-blocks: 5
 # Record in-game: stand on the block, /hitw spawn add
 maps:
   classic:
+    # Blocks below the platform y before a player is eliminated. /hitw fall [n]
+    death-fall-blocks: 30
     spawns: []
+    # After elimination, next unused point in this list (relative to origin). /hitw death add
+    death-spawns: []
 
 # Game process: /hitw profile <default|test>
 profile: default

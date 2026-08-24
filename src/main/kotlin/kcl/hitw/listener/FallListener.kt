@@ -70,7 +70,7 @@ class FallListener(private val plugin: HITWplugin) : Listener {
 		plugin.session.eliminate(event.entity)
 	}
 
-	@EventHandler
+	@EventHandler(priority = EventPriority.HIGHEST)
 	fun onRespawn(event: PlayerRespawnEvent) {
 		plugin.session.handleRespawn(event)
 	}

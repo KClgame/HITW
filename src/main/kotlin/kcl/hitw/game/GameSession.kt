@@ -48,6 +48,7 @@ class GameSession(
 
 	private var elapsedSeconds: Int = 0
 	private var startPlayerCount: Int = 0
+	private var nextDeathSeat: Int = 0
 	private var survivedTraps: Int = 0
 	private var stopSpawning: Boolean = false
 	private val alive = HashSet<UUID>()
@@ -73,11 +74,13 @@ class GameSession(
 	private val recapDelayTicks = 5L * 20L
 	private val sounds = MatchSounds(plugin)
 	private val pendingElimSound = HashSet<UUID>()
+	private val pendingDeathSeat = HashMap<UUID, Location>()
 	private val savedGameModes = HashMap<UUID, GameMode>()
 	private var savedHardcore: Boolean? = null
 
 	fun start(timed: Boolean): Boolean {
 		stop(announce = false)
+		pendingDeathSeat.clear()
 		sounds.cancel()
 		cancelRecaps()
 		try {
@@ -94,6 +97,7 @@ class GameSession(
 			alive.clear()
 			Bukkit.getOnlinePlayers().forEach { alive.add(it.uniqueId) }
 			startPlayerCount = alive.size
+			nextDeathSeat = 0
 			survivedTraps = 0
 			director.reset()
 			config.timedMode = timed
@@ -153,7 +157,7 @@ class GameSession(
 			} else {
 				randomOpenFloor(world)
 			}
-			player.teleport(dest)
+			player.teleport(config.facingCenter(dest))
 		}
 	}
 
@@ -162,7 +166,7 @@ class GameSession(
 		val dest = config.spawnsFor().firstOrNull()
 			?.toLocation(world, config.originX, config.originY, config.originZ)
 			?: randomOpenFloor(world)
-		player.teleport(dest)
+		player.teleport(config.facingCenter(dest))
 	}
 
 	/** Stand on a random non-barrier platform block, at that block's center. */
@@ -249,10 +253,11 @@ class GameSession(
 			RoundEnd.eliminatedCard(name, place, seconds, dodged, traps, outlived)
 				.forEach { target.sendMessage(it) }
 		}
-		broadcast("${player.name} is out. Score: $survivedWalls")
 		clearMatchEffects(player)
+		val seat = takeDeathSeat(player)
+		pendingDeathSeat[id] = seat
 		if (!fromQuit) {
-			playEliminationBurst(player)
+			playEliminationBurst(player, seat)
 		}
 		if (!config.timedMode || alive.isEmpty()) {
 			if (config.timedMode) {
@@ -266,20 +271,24 @@ class GameSession(
 	}
 
 	fun handleRespawn(event: PlayerRespawnEvent) {
-		if (!pendingElimSound.remove(event.player.uniqueId)) return
-		event.respawnLocation = respawnSeat(event.player)
+		val seat = pendingDeathSeat.remove(event.player.uniqueId) ?: return
+		event.respawnLocation = seat
+		val playSound = pendingElimSound.remove(event.player.uniqueId)
 		plugin.server.scheduler.runTask(plugin, Runnable {
-			if (event.player.isOnline) {
+			if (!event.player.isOnline) return@Runnable
+			event.player.teleport(seat)
+			if (playSound) {
 				sounds.earlyElimination(event.player)
 			}
 		})
 	}
 
-	private fun playEliminationBurst(player: Player) {
+	private fun playEliminationBurst(player: Player, seat: Location) {
 		spawnElimFirework(player.location.clone())
 		sounds.objectiveEliminated(player)
 		if (player.gameMode == GameMode.SPECTATOR) {
-			teleportOne(player)
+			pendingDeathSeat.remove(player.uniqueId)
+			player.teleport(seat)
 			sounds.earlyElimination(player)
 			return
 		}
@@ -313,10 +322,26 @@ class GameSession(
 	}
 
 	private fun respawnSeat(player: Player): Location {
-		val world = player.world
-		return config.spawnsFor().firstOrNull()
-			?.toLocation(world, config.originX, config.originY, config.originZ)
-			?: randomOpenFloor(world)
+		val world = config.world() ?: player.world
+		return config.facingCenter(
+			config.spawnsFor().firstOrNull()
+				?.toLocation(world, config.originX, config.originY, config.originZ)
+				?: randomOpenFloor(world)
+		)
+	}
+
+	/** Next post-death seat in add order. Falls back to intro spawns. */
+	private fun takeDeathSeat(player: Player): Location {
+		val world = config.world() ?: player.world
+		val seats = config.deathSpawnsFor()
+		if (seats.isEmpty()) {
+			return respawnSeat(player)
+		}
+		val index = nextDeathSeat
+		nextDeathSeat++
+		return config.facingCenter(
+			seats[index % seats.size].toLocation(world, config.originX, config.originY, config.originZ)
+		)
 	}
 
 	private fun applyMatchMode() {

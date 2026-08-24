@@ -23,6 +23,7 @@ class HITWplugin : JavaPlugin() {
 		saveDefaultConfig()
 		hitwConfig = HitwConfig(this)
 		hitwConfig.reload()
+		hitwConfig.applyWorldSpawn()
 		structures = StructureLibrary(this)
 		structures.load()
 		session = GameSession(this, hitwConfig, WallSpawner(hitwConfig, structures))
@@ -50,6 +51,7 @@ class HITWplugin : JavaPlugin() {
 
 	fun reloadHitw() {
 		hitwConfig.reload()
+		hitwConfig.applyWorldSpawn()
 		structures.load()
 	}
 }

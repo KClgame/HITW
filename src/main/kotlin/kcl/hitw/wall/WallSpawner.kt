@@ -41,7 +41,7 @@ class WallSpawner(
 			wipePlaced(origin, direction)
 			return null
 		}
-		return WallInstance(
+		val wall = WallInstance(
 			id = UUID.randomUUID(),
 			direction = direction,
 			structureName = structureId,
@@ -56,6 +56,8 @@ class WallSpawner(
 			sizeZ = config.sizeZ,
 			pistonOffsets = pistons
 		)
+		wall.beginFirstPush()
+		return wall
 	}
 
 	fun placePlatform(state: Int): Boolean {

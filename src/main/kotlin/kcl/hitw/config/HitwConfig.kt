@@ -13,6 +13,9 @@ class HitwConfig(private val plugin: HITWplugin) {
 	var originX: Int = 0
 	var originY: Int = 64
 	var originZ: Int = 0
+	var joinSpawnX: Double? = null
+	var joinSpawnY: Double? = null
+	var joinSpawnZ: Double? = null
 	var mapId: String = "classic"
 	var platformId: String = "default"
 
@@ -52,8 +55,34 @@ class HitwConfig(private val plugin: HITWplugin) {
 			Location(world, originX + x + 0.5, originY + y.toDouble(), originZ + z + 0.5)
 	}
 
+	fun platformCenterX(): Double = originX + 6.0
+
+	fun platformCenterZ(): Double = originZ + 6.0
+
+	/** Yaw is one of 0/90/180/-90 (south/west/north/east) looking at the 12x12 center. */
+	fun facingCenter(loc: Location): Location {
+		val dx = platformCenterX() - loc.x
+		val dz = platformCenterZ() - loc.z
+		loc.yaw = when {
+			kotlin.math.abs(dx) >= kotlin.math.abs(dz) -> if (dx >= 0) -90f else 90f
+			else -> if (dz >= 0) 0f else 180f
+		}
+		loc.pitch = 0f
+		return loc
+	}
+
+	fun applyWorldSpawn() {
+		val world = world() ?: return
+		val x = joinSpawnX ?: return
+		val y = joinSpawnY ?: return
+		val z = joinSpawnZ ?: return
+		world.setSpawnLocation(Location(world, x, y, z).also { facingCenter(it) })
+	}
+
 	/** Per-map intro teleports. Offsets from origin block (0,0); feet at block center. */
 	var mapSpawns: MutableMap<String, MutableList<MapSpawn>> = HashMap()
+	/** Per-map post-death teleports. 3D offsets from origin; used in add order. */
+	var mapDeathSpawns: MutableMap<String, MutableList<MapSpawn>> = HashMap()
 
 	fun reload() {
 		plugin.saveDefaultConfig()
@@ -66,6 +95,16 @@ class HitwConfig(private val plugin: HITWplugin) {
 		originX = cfg.getInt("arena.origin.x")
 		originY = cfg.getInt("arena.origin.y")
 		originZ = cfg.getInt("arena.origin.z")
+		val join = cfg.getConfigurationSection("arena.join-spawn")
+		if (join != null && join.contains("x") && join.contains("y") && join.contains("z")) {
+			joinSpawnX = join.getDouble("x")
+			joinSpawnY = join.getDouble("y")
+			joinSpawnZ = join.getDouble("z")
+		} else {
+			joinSpawnX = null
+			joinSpawnY = null
+			joinSpawnZ = null
+		}
 		mapId = cfg.getString("arena.map") ?: "classic"
 		platformId = cfg.getString("arena.platform") ?: "default"
 
@@ -82,7 +121,7 @@ class HitwConfig(private val plugin: HITWplugin) {
 		chanceFollowupReal = cfg.getDouble("chance.followup-real", 0.25)
 		chanceFourDirections = cfg.getDouble("chance.four-directions", 0.5)
 		chanceMirror = cfg.getDouble("chance.mirror", 0.5).coerceIn(0.0, 1.0)
-		deathFallBlocks = cfg.getInt("death-fall-blocks", 5).coerceAtLeast(1)
+		deathFallBlocks = deathFallFrom(cfg, mapId)
 
 		val requested = cfg.getString("profile") ?: "default"
 		val profiles = cfg.getConfigurationSection("profiles")
@@ -103,6 +142,7 @@ class HitwConfig(private val plugin: HITWplugin) {
 			shrinkSizes = sizes
 		}
 		loadMapSpawns(cfg)
+		loadMapDeathSpawns(cfg)
 	}
 
 	fun profileIds(): Set<String> {
@@ -168,12 +208,19 @@ class HitwConfig(private val plugin: HITWplugin) {
 		mapId = id
 		plugin.config.set("arena.map", id)
 		plugin.saveConfig()
+		deathFallBlocks = deathFallFrom(plugin.config, mapId)
 	}
 
 	fun saveDeathFallBlocks(blocks: Int) {
 		deathFallBlocks = blocks.coerceAtLeast(1)
-		plugin.config.set("death-fall-blocks", deathFallBlocks)
+		plugin.config.set("maps.$mapId.death-fall-blocks", deathFallBlocks)
 		plugin.saveConfig()
+	}
+
+	private fun deathFallFrom(cfg: FileConfiguration, map: String): Int {
+		val mapped = cfg.getInt("maps.$map.death-fall-blocks", 0)
+		if (mapped > 0) return mapped
+		return cfg.getInt("death-fall-blocks", 5).coerceAtLeast(1)
 	}
 
 	fun spawnsFor(map: String = mapId): List<MapSpawn> = mapSpawns[map].orEmpty()
@@ -195,6 +242,27 @@ class HitwConfig(private val plugin: HITWplugin) {
 	fun clearSpawns(map: String = mapId) {
 		mapSpawns[map] = ArrayList()
 		writeSpawns(map)
+	}
+
+	fun deathSpawnsFor(map: String = mapId): List<MapSpawn> = mapDeathSpawns[map].orEmpty()
+
+	fun addDeathSpawn(x: Int, y: Int, z: Int, map: String = mapId) {
+		val list = mapDeathSpawns.getOrPut(map) { ArrayList() }
+		list.add(MapSpawn(x, y, z))
+		writeDeathSpawns(map)
+	}
+
+	fun removeDeathSpawn(index: Int, map: String = mapId): Boolean {
+		val list = mapDeathSpawns[map] ?: return false
+		if (index !in list.indices) return false
+		list.removeAt(index)
+		writeDeathSpawns(map)
+		return true
+	}
+
+	fun clearDeathSpawns(map: String = mapId) {
+		mapDeathSpawns[map] = ArrayList()
+		writeDeathSpawns(map)
 	}
 
 	private fun loadMapSpawns(cfg: FileConfiguration) {
@@ -219,6 +287,31 @@ class HitwConfig(private val plugin: HITWplugin) {
 			linkedMapOf("x" to spawn.x, "y" to spawn.y, "z" to spawn.z)
 		}
 		plugin.config.set("maps.$map.spawns", list)
+		plugin.saveConfig()
+	}
+
+	private fun loadMapDeathSpawns(cfg: FileConfiguration) {
+		val loaded = HashMap<String, MutableList<MapSpawn>>()
+		val maps = cfg.getConfigurationSection("maps") ?: return run { mapDeathSpawns = loaded }
+		for (id in maps.getKeys(false)) {
+			val rows = maps.getMapList("$id.death-spawns")
+			val list = ArrayList<MapSpawn>()
+			for (row in rows) {
+				val x = (row["x"] as? Number)?.toInt() ?: continue
+				val y = (row["y"] as? Number)?.toInt() ?: continue
+				val z = (row["z"] as? Number)?.toInt() ?: continue
+				list.add(MapSpawn(x, y, z))
+			}
+			loaded[id] = list
+		}
+		mapDeathSpawns = loaded
+	}
+
+	private fun writeDeathSpawns(map: String) {
+		val list = mapDeathSpawns[map].orEmpty().map { spawn ->
+			linkedMapOf("x" to spawn.x, "y" to spawn.y, "z" to spawn.z)
+		}
+		plugin.config.set("maps.$map.death-spawns", list)
 		plugin.saveConfig()
 	}
 

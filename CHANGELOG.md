@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.1.2
+
+- 出墙第一下：贴墙时红石真充能并保持到第一次前移，不掉电，拆活塞+臂后在前方放新粘性活塞；之后用按下的按钮
+- `/hitw death add|list|remove|clear`：死后按顺序传送到相对原点的三维点
+- 开局与死后朝向平台中心（只东南西北）
+- classic 掉落淘汰 30 格；`join-spawn` 进存档出生点
+- 去掉开局 status、出局 Score、first-push debug 聊天
+- `maps/classic` 标准主世界存档脚本（从 Fabric MCC 维度铺进 overworld）
+
 ## v1.1.1
 
 - 聊天图标改用服务器包字体 `hitw:icon` 专属编码（不再跟 MCCI `mcc:icon` 码点）

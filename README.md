@@ -2,7 +2,7 @@
 
 Paper **26.2** 的 Hole in the Wall 小游戏。作者 **KCl**。
 
-**v1.1.1**：classic demo + 服务器包 `hitw:icon` 专属聊天图标。
+**v1.1.2**：classic demo + 死后传送点、朝向台心、出墙第一下贴墙充能。
 
 [![Paper](https://img.shields.io/badge/Paper-26.2-blue)](https://papermc.io/)
 [![Java](https://img.shields.io/badge/Java-25-orange)](https://adoptium.net/)
@@ -42,13 +42,13 @@ Kotlin 标准库已打进 jar。
 
 ## 安装
 
-1. 从 [Releases](https://github.com/KClgame/HITW/releases) 下载 `hitw-1.1.1.jar`，或：
+1. 从 [Releases](https://github.com/KClgame/HITW/releases) 下载 `hitw-1.1.2.jar`，或：
 
    ```bat
    gradlew.bat build -x test
    ```
 
-2. 把 `build/libs/hitw-1.1.1.jar` 放到 Paper 的 `plugins/`。
+2. 把 `build/libs/hitw-1.1.2.jar` 放到 Paper 的 `plugins/`。
 3. 启动一次。插件会把自带 classic 墙/平台写到 `plugins/Hitw/walls/` 和 `platforms/`（已有同名文件不覆盖）。
 4. 客户端启用 **MCCI** 材质。
 5. （可选）服务器资源包藏 HUD，见下方。
@@ -115,7 +115,7 @@ require-resource-pack=true
 | `wall.despawn-distance` | 26 | 真墙走多少步清除 |
 | `arena.map` | classic | 当前地图 |
 | `profile` | default | 进程表 |
-| `death-fall-blocks` | 5 | 平台以下多少格淘汰 |
+| `maps.<id>.death-fall-blocks` | classic 30 | 该地图平台以下多少格淘汰 |
 | `timed-seconds` | 210 | 限时秒数 |
 
 Classic 出墙细节见 [`docs/出墙逻辑.md`](docs/出墙逻辑.md)。
@@ -126,7 +126,7 @@ Classic 出墙细节见 [`docs/出墙逻辑.md`](docs/出墙逻辑.md)。
 
 ## English
 
-Paper **26.2** Hole in the Wall by **KCl**. **v1.1.1** keeps the classic demo and adds HITW-owned chat icons plus the 10→4 tick speed ladder.
+Paper **26.2** Hole in the Wall by **KCl**. **v1.1.2** adds death teleports, cardinal facing to the platform, and a first-push charge when pistons spawn flush to a wall.
 
 Timed start plays an MCC-style intro, then walls. Drop off the platform to eliminate. Client should use the MCCI resource pack for icons/sounds. Server pack hides vanilla health/hunger and supplies `hitw:icon`. Next: trapsystem, spawn-pattern fitting.
 

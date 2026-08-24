@@ -6,6 +6,7 @@ import org.bukkit.Material
 import org.bukkit.SoundCategory
 import org.bukkit.World
 import org.bukkit.block.Block
+import org.bukkit.block.data.BlockData
 import org.bukkit.block.data.Directional
 import org.bukkit.block.data.FaceAttachable
 import org.bukkit.block.data.type.Piston
@@ -15,17 +16,12 @@ import java.util.UUID
 
 /**
  * Strict piston cycle:
- * 1. Detect sticky pistons.
- * 2. Place a **pressed** wall stone button behind each piston (block updates) so it extends.
- * 3. Wait so the full step (button + extend + advance) equals [cruiseTicks].
- * 4. Force-clear piston body + arm + button (no drops, no break sound).
- * 5. Place the same-facing piston one block forward of the old body.
- * 6. Repeat immediately (no extra idle tick).
+ * 1. First push: vanilla-charge (redstone if the back is a wall) and **keep
+ *    power until the next movement**. Then delete body+arm without depowering,
+ *    place a sticky piston one block forward, restore any swapped wall.
+ * 2. Later pushes: pressed stone button, then the same delete-and-place step.
  *
- * [cruiseTicks] is the whole step in game ticks (BUTTON + piston wait + WAIT).
- * Default start 10 → 2 blocks/s; last stage 4 → 5 blocks/s. Rush uses a 4-tick step.
- *
- * Parking, fake vanish, lifespan and return are owned by ClassicDirector.
+ * [cruiseTicks] is the whole step (BUTTON + wait + WAIT).
  */
 class WallInstance(
 	val id: UUID,
@@ -58,6 +54,10 @@ class WallInstance(
 
 	private val pistons = ArrayList<Location>()
 	private val floorY: Int = this.origin.blockY - 1
+	private var needsFirstPush: Boolean = true
+	private var holdingFirstCharge: Boolean = false
+	private val flushRestore = ArrayList<Pair<Location, BlockData>>()
+	private var animationExtraWaits: Int = 0
 
 	enum class Phase { BUTTON, WAIT }
 
@@ -86,6 +86,25 @@ class WallInstance(
 		stepsWalked = steps.coerceAtLeast(0)
 	}
 
+	/** Call right after the structure is in the world: first extend, hold through the animation. */
+	fun beginFirstPush() {
+		if (!needsFirstPush || parked) {
+			return
+		}
+		detectPistons()
+		if (pistons.isEmpty()) {
+			needsFirstPush = false
+			return
+		}
+		startFirstPush()
+		playExtendSounds()
+		needsFirstPush = false
+		holdingFirstCharge = true
+		phase = Phase.WAIT
+		ticksLeft = firstHoldTicks()
+		animationExtraWaits = 0
+	}
+
 	fun tick(): Result {
 		if (parked) {
 			return Result.ALIVE
@@ -101,14 +120,26 @@ class WallInstance(
 					clearOwnBlocks()
 					return Result.DESTROYED
 				}
-				placeButtonsBehindPistons()
-				playExtendSounds()
-				phase = Phase.WAIT
-				ticksLeft = interval()
+				if (needsFirstPush) {
+					beginFirstPush()
+				} else {
+					pressButtons()
+					playExtendSounds()
+					phase = Phase.WAIT
+					ticksLeft = interval()
+				}
 				Result.ALIVE
 			}
 			Phase.WAIT -> {
-				advancePistons()
+				if (holdingFirstCharge && stillAnimating() && animationExtraWaits < 5) {
+					animationExtraWaits++
+					ticksLeft = 1
+					return Result.ALIVE
+				}
+				val keepCharge = holdingFirstCharge
+				holdingFirstCharge = false
+				advancePistons(keepCharge = keepCharge)
+				restoreFlushWalls()
 				stepsWalked++
 				origin.add(direction.travel)
 				phase = Phase.BUTTON
@@ -172,6 +203,7 @@ class WallInstance(
 			forceClearPistonArmBodyButton(world, piston)
 		}
 		clearOwnFootprint()
+		restoreFlushWalls()
 		pistons.clear()
 	}
 
@@ -293,24 +325,77 @@ class WallInstance(
 		}
 	}
 
-	private fun placeButtonsBehindPistons() {
+	private fun firstHoldTicks(): Int = interval().coerceAtLeast(3)
+
+	/**
+	 * First spawn push. Charge and hold until WAIT. Open back → pressed button.
+	 * Flush wall → redstone (do not restore until the piston body is already gone).
+	 */
+	private fun startFirstPush() {
 		val world = origin.world ?: return
+		restoreFlushWalls()
 		for (piston in pistons) {
-			val buttonBlock = world.getBlockAt(behind(piston))
-			val button = Material.STONE_BUTTON.createBlockData() as Switch
-			button.facing = direction.buttonFace
-			button.attachedFace = FaceAttachable.AttachedFace.WALL
-			button.isPowered = true
-			SilentBlocks.setUpdating(buttonBlock, button)
+			val cell = world.getBlockAt(behind(piston))
+			if (isOpenChargeCell(cell.type)) {
+				placePressedButton(cell)
+			} else {
+				flushRestore.add(cell.location.clone() to cell.blockData.clone())
+				SilentBlocks.setUpdating(cell, Material.REDSTONE_BLOCK.createBlockData())
+			}
 		}
 	}
 
-	private fun advancePistons() {
+	private fun stillAnimating(): Boolean {
+		val world = origin.world ?: return false
+		for (piston in pistons) {
+			val head = world.getBlockAt(piston).getRelative(direction.pistonFace)
+			if (head.type == Material.MOVING_PISTON) {
+				return true
+			}
+		}
+		return false
+	}
+
+	private fun restoreFlushWalls() {
+		if (flushRestore.isEmpty()) {
+			return
+		}
+		for ((loc, data) in flushRestore) {
+			SilentBlocks.setSilent(loc.block, data)
+		}
+		flushRestore.clear()
+	}
+
+	private fun placePressedButton(cell: Block) {
+		val button = Material.STONE_BUTTON.createBlockData() as Switch
+		button.facing = direction.buttonFace
+		button.attachedFace = FaceAttachable.AttachedFace.WALL
+		button.isPowered = true
+		SilentBlocks.setUpdating(cell, button)
+	}
+
+	private fun pressButtons() {
+		val world = origin.world ?: return
+		for (piston in pistons) {
+			val cell = world.getBlockAt(behind(piston))
+			if (!isOpenChargeCell(cell.type)) {
+				continue
+			}
+			placePressedButton(cell)
+		}
+	}
+
+	private fun isOpenChargeCell(type: Material): Boolean = when (type) {
+		Material.AIR, Material.CAVE_AIR, Material.VOID_AIR, Material.STONE_BUTTON -> true
+		else -> false
+	}
+
+	private fun advancePistons(keepCharge: Boolean = false) {
 		val world = origin.world ?: return
 		val face = direction.pistonFace
 		val moved = ArrayList<Location>(pistons.size)
 		for (piston in pistons) {
-			forceClearPistonArmBodyButton(world, piston)
+			forceClearPistonArmBodyButton(world, piston, keepCharge)
 			val forward = piston.clone().add(direction.travel)
 			val data = Material.STICKY_PISTON.createBlockData() as Directional
 			data.facing = face
@@ -321,13 +406,18 @@ class WallInstance(
 		pistons.addAll(moved)
 	}
 
-	private fun forceClearPistonArmBodyButton(world: World, piston: Location) {
+	private fun forceClearPistonArmBodyButton(world: World, piston: Location, keepCharge: Boolean = false) {
 		val body = world.getBlockAt(piston)
 		val arm = body.getRelative(direction.pistonFace)
-		val button = world.getBlockAt(behind(piston))
 		SilentBlocks.air(arm)
 		SilentBlocks.air(body)
-		SilentBlocks.air(button)
+		if (keepCharge) {
+			return
+		}
+		val button = world.getBlockAt(behind(piston))
+		if (button.type == Material.STONE_BUTTON) {
+			SilentBlocks.air(button)
+		}
 	}
 
 	private fun airIfAboveFloor(block: Block) {

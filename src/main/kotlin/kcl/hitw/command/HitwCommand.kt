@@ -15,7 +15,7 @@ class HitwCommand(private val plugin: HITWplugin) : CommandExecutor, TabComplete
 		}
 		when (args.firstOrNull()?.lowercase()) {
 			null, "help" -> sender.sendMessage(
-				"/hitw map <name> | maps | profile [name] | setorigin [x y z] | spawn [add|list|remove|clear] | fall [blocks] | start [infinite|timed] | stop | pause | resume | reload | status | clear | test [id]"
+				"/hitw map <name> | maps | profile [name] | setorigin [x y z] | spawn [add|list|remove|clear] | death [add|list|remove|clear] | fall [blocks] | start [infinite|timed] | stop | pause | resume | reload | status | clear | test [id]"
 			)
 			"setorigin" -> setOrigin(sender, args)
 			"maps" -> listMaps(sender)
@@ -35,7 +35,6 @@ class HitwCommand(private val plugin: HITWplugin) : CommandExecutor, TabComplete
 					sender.sendMessage("HITW failed to start. Check the server log.")
 					return true
 				}
-				sender.sendMessage(plugin.session.statusLine())
 			}
 			"stop" -> plugin.session.stop()
 			"pause" -> plugin.session.pause()
@@ -48,6 +47,7 @@ class HitwCommand(private val plugin: HITWplugin) : CommandExecutor, TabComplete
 			"status" -> sender.sendMessage(plugin.session.statusLine())
 			"fall" -> setFall(sender, args.getOrNull(1))
 			"spawn" -> handleSpawn(sender, args)
+			"death" -> handleDeath(sender, args)
 			"test" -> runTest(sender, args.getOrNull(1))
 			else -> sender.sendMessage("Unknown subcommand.")
 		}
@@ -98,6 +98,52 @@ class HitwCommand(private val plugin: HITWplugin) : CommandExecutor, TabComplete
 		}
 	}
 
+	private fun handleDeath(sender: CommandSender, args: Array<out String>) {
+		val cfg = plugin.hitwConfig
+		when (args.getOrNull(1)?.lowercase()) {
+			null, "list" -> {
+				val points = cfg.deathSpawnsFor()
+				sender.sendMessage("Map ${cfg.mapId} death teleports (relative to origin, used in order):")
+				if (points.isEmpty()) {
+					sender.sendMessage("  (none — stand at the spot and /hitw death add)")
+					return
+				}
+				points.forEachIndexed { i, p ->
+					sender.sendMessage("  [$i] ${p.x} ${p.y} ${p.z}  ->  ${cfg.originX + p.x + 0.5} ${cfg.originY + p.y} ${cfg.originZ + p.z + 0.5}")
+				}
+			}
+			"add" -> {
+				if (sender !is Player) {
+					sender.sendMessage("Stand at the death teleport and /hitw death add")
+					return
+				}
+				val x = sender.location.blockX - cfg.originX
+				val y = sender.location.blockY - cfg.originY
+				val z = sender.location.blockZ - cfg.originZ
+				cfg.addDeathSpawn(x, y, z)
+				val index = cfg.deathSpawnsFor().lastIndex
+				sender.sendMessage("Added death teleport [$index] ($x, $y, $z). World: ${cfg.originX + x + 0.5} ${cfg.originY + y} ${cfg.originZ + z + 0.5}")
+			}
+			"remove" -> {
+				val index = args.getOrNull(2)?.toIntOrNull()
+				if (index == null) {
+					sender.sendMessage("Usage: /hitw death remove <index>")
+					return
+				}
+				if (cfg.removeDeathSpawn(index)) {
+					sender.sendMessage("Removed death teleport [$index].")
+				} else {
+					sender.sendMessage("No death teleport at index $index.")
+				}
+			}
+			"clear" -> {
+				cfg.clearDeathSpawns()
+				sender.sendMessage("Cleared all death teleports for ${cfg.mapId}.")
+			}
+			else -> sender.sendMessage("Usage: /hitw death <add|list|remove|clear>")
+		}
+	}
+
 	private fun setFall(sender: CommandSender, raw: String?) {
 		if (raw.isNullOrBlank()) {
 			sender.sendMessage("Death fall: ${plugin.hitwConfig.deathFallBlocks} blocks below platform. /hitw fall <blocks>")
@@ -109,7 +155,7 @@ class HitwCommand(private val plugin: HITWplugin) : CommandExecutor, TabComplete
 			return
 		}
 		plugin.hitwConfig.saveDeathFallBlocks(blocks)
-		sender.sendMessage("Death fall set to $blocks blocks below the platform (saved to config).")
+		sender.sendMessage("Death fall for ${plugin.hitwConfig.mapId}: $blocks blocks below the platform.")
 	}
 
 	private fun listMaps(sender: CommandSender) {
@@ -289,7 +335,7 @@ class HitwCommand(private val plugin: HITWplugin) : CommandExecutor, TabComplete
 
 	override fun onTabComplete(sender: CommandSender, command: Command, alias: String, args: Array<out String>): List<String> {
 		if (args.size == 1) {
-			return listOf("setorigin", "map", "maps", "profile", "spawn", "fall", "start", "stop", "pause", "resume", "reload", "status", "clear", "test", "help")
+			return listOf("setorigin", "map", "maps", "profile", "spawn", "death", "fall", "start", "stop", "pause", "resume", "reload", "status", "clear", "test", "help")
 				.filter { it.startsWith(args[0].lowercase()) }
 		}
 		if (args.size == 2 && args[0].equals("start", true)) {
@@ -305,6 +351,9 @@ class HitwCommand(private val plugin: HITWplugin) : CommandExecutor, TabComplete
 			return tests.keys.filter { it.startsWith(args[1].lowercase()) }
 		}
 		if (args.size == 2 && args[0].equals("spawn", true)) {
+			return listOf("add", "list", "remove", "clear").filter { it.startsWith(args[1].lowercase()) }
+		}
+		if (args.size == 2 && args[0].equals("death", true)) {
 			return listOf("add", "list", "remove", "clear").filter { it.startsWith(args[1].lowercase()) }
 		}
 		return emptyList()
