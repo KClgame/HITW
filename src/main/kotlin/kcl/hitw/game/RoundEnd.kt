@@ -3,8 +3,12 @@ package kcl.hitw.game
 import net.kyori.adventure.key.Key
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.format.NamedTextColor
+import net.kyori.adventure.text.format.ShadowColor
 import net.kyori.adventure.text.format.TextColor
+import net.kyori.adventure.text.format.TextDecoration
+import net.kyori.adventure.title.Title
 import org.bukkit.entity.Player
+import java.time.Duration
 
 object RoundEnd {
 	private val MCC_ICON = Key.key("mcc", "icon")
@@ -27,6 +31,14 @@ object RoundEnd {
 
 	private fun text(value: String, color: TextColor): Component =
 		Component.text(value).font(VANILLA).color(color)
+
+	/** Same drop shadow the client uses when a component does not set one: RGB × 0.25. */
+	private fun defaultShadow(color: TextColor): ShadowColor = ShadowColor.shadowColor(
+		(color.red() * 0.25).toInt(),
+		(color.green() * 0.25).toInt(),
+		(color.blue() * 0.25).toInt(),
+		0xFF
+	)
 
 	private fun gap(): Component = Component.space().font(VANILLA)
 
@@ -95,6 +107,23 @@ object RoundEnd {
 			.append(text(", you survived the walls!", LIME))
 	) + recapStats(finishedSeconds, dodged, traps, outlived)
 
+	/**
+	 * Eliminated is shown after that player has respawned. Victory is shown when the clock ties.
+	 * Death uses the elimination-card red. A timed survive uses the tie-card lime.
+	 * Subtitle is the place in white, then survivor! in the Game Over aqua.
+	 */
+	fun resultTitle(victory: Boolean, place: Int): Title {
+		val heading = if (victory) "Victory!" else "Eliminated"
+		val color = if (victory) LIME else RED
+		val title = text(heading, color)
+			.decorate(TextDecoration.BOLD)
+			.shadowColor(defaultShadow(color))
+		val subtitle = text(ordinal(place), WHITE)
+			.append(gap())
+			.append(text("survivor!", AQUA))
+		return Title.title(title, subtitle, RESULT_TIMES)
+	}
+
 	/** Death before the timed clock runs out. Place is 1st/2nd/3rd… */
 	fun eliminatedCard(
 		playerName: String,
@@ -150,4 +179,10 @@ object RoundEnd {
 		}
 		return line.append(text(".", WHITE))
 	}
+
+	private val RESULT_TIMES: Title.Times = Title.Times.times(
+		Duration.ZERO,
+		Duration.ofSeconds(4),
+		Duration.ZERO
+	)
 }

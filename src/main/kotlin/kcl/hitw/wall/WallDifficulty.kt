@@ -6,7 +6,9 @@ enum class WallDifficulty {
 	val id: String get() = name.lowercase()
 
 	companion object {
-		fun parse(raw: String): WallDifficulty? =
-			entries.find { it.id.equals(raw, ignoreCase = true) }
+		fun parse(raw: String): WallDifficulty? {
+			if (raw.equals("hard", ignoreCase = true)) return DIFFICULT
+			return entries.find { it.id.equals(raw, ignoreCase = true) }
+		}
 	}
 }

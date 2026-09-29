@@ -39,16 +39,11 @@ chance:
 # Blocks below the platform y before a player is eliminated. /hitw fall [n]
 death-fall-blocks: 5
 
-# Intro teleports per map. Origin block = (0,0). Players land at block center:
-#   worldX = origin.x + x + 0.5
-#   worldY = origin.y + y      (y=1 stands on the floor)
-#   worldZ = origin.z + z + 0.5
-# Record in-game: stand on the block, /hitw spawn add
+# Players are scattered on random open platform blocks. No fixed spawn list.
 maps:
   classic:
     # Blocks below the platform y before a player is eliminated. /hitw fall [n]
     death-fall-blocks: 30
-    spawns: []
     # After elimination, next unused point in this list (relative to origin). /hitw death add
     death-spawns: []
 

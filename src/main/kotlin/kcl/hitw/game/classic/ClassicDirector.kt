@@ -31,6 +31,8 @@ class ClassicDirector(
 	private var stopSpawning: Boolean = false
 	private var promoteQueued: Boolean = false
 	private var fallbackQueued: Boolean = false
+	private var closedDir: WallDirection? = null
+	private var closedAfterReturn: Boolean = false
 
 	val wallCount: Int get() = tracked.size
 	val waveIndex: Int get() = (nextWaveId - 1).coerceAtLeast(0)
@@ -45,6 +47,8 @@ class ClassicDirector(
 		stopSpawning = false
 		promoteQueued = false
 		fallbackQueued = false
+		closedDir = null
+		closedAfterReturn = false
 	}
 
 	fun haltNewSpawns() {
@@ -83,7 +87,10 @@ class ClassicDirector(
 				WallInstance.Result.ALIVE -> {}
 				WallInstance.Result.STEPPED -> onStepped(wall)
 				WallInstance.Result.DESTROYED -> {
-					if (wall.kind == Kind.REAL) onRealFinished()
+					if (wall.kind == Kind.REAL) {
+						noteClosed(wall)
+						onRealFinished()
+					}
 					wall.dead = true
 					if (wall === reservedTrueFake) reservedTrueFake = null
 				}
@@ -137,10 +144,7 @@ class ClassicDirector(
 		if (wall.followupDepth >= ClassicOdds.followupChainCap) return
 		if (wall.instance.stepsWalked < at) return
 		wall.followupSpawned = true
-		val delay = ClassicOdds.delayZeroOrOneStep(random)
-		schedule(delay, wall.instance.cruiseTicks) {
-			spawnFollowup(wall, wall.instance.direction)
-		}
+		spawnFollowup(wall, wall.instance.direction)
 	}
 
 	private fun maybeVanishFakes(real: Tracked) {
@@ -206,9 +210,16 @@ class ClassicDirector(
 	}
 
 	private fun finishReal(wall: Tracked) {
+		noteClosed(wall)
 		wall.instance.clearVolume()
 		wall.dead = true
 		onRealFinished()
+	}
+
+	private fun noteClosed(wall: Tracked) {
+		if (wall.kind != Kind.REAL || wall.lineId != currentLineId) return
+		closedDir = wall.instance.direction
+		closedAfterReturn = wall.hasReturned
 	}
 
 	private fun maybeOverlap(wall: Tracked) {
@@ -219,9 +230,14 @@ class ClassicDirector(
 		if (wall.plan.willReturn && !wall.hasReturned) return
 		if (!isLastReal(wall)) return
 		val on = wall.instance.stepsWalked - 11
-		if (on !in 9..13) return
-		if (random.nextDouble() >= ClassicOdds.overlapPerStep) return
-		spawnFullWave(closingLine = wall.lineId, allowRush = on >= 12)
+		if (on !in 9..12) return
+		if (random.nextDouble() >= ClassicOdds.overlapPerStep(on)) return
+		spawnFullWave(
+			closingLine = wall.lineId,
+			allowRush = on >= 12,
+			previousDir = wall.instance.direction,
+			repeatDirection = !wall.hasReturned
+		)
 	}
 
 	private fun maybeReturnWindowFakes(wall: Tracked) {
@@ -272,15 +288,15 @@ class ClassicDirector(
 		if (pool.isEmpty()) return
 		val chosen = pool.shuffled(random).take(ClassicOdds.returnFakeCount(random).coerceAtMost(pool.size))
 		val sideSlots = chosen.filter { it != outbound }
+		val hunger = ClassicOdds.hunger(elapsed(), timedSeconds())
 		val trueFakeDir =
 			if (allowTrueFake && reservedTrueFake == null && sideSlots.isNotEmpty() &&
-				random.nextDouble() < ClassicOdds.trueFake
+				random.nextDouble() < ClassicOdds.trueFakeChance(hunger)
 			) {
 				sideSlots[random.nextInt(sideSlots.size)]
 			} else {
 				null
 			}
-		val park = if (trueFakeDir != null) 7 else stopAt
 		for (dir in chosen) {
 			val trueFake = dir == trueFakeDir
 			val placed = place(
@@ -290,7 +306,7 @@ class ClassicDirector(
 				plan = WallPlan(rush = false, followupAt = null, returnAtOff = null, returnFollowup = false),
 				waveId = owner.waveId,
 				lineId = owner.lineId,
-				stopAt = park,
+				stopAt = if (trueFake) ClassicOdds.trueFakeStopAt(random) else stopAt,
 				fakeVanishAt = owner.fakeVanishAt,
 				followupDepth = 0
 			) ?: continue
@@ -313,7 +329,7 @@ class ClassicDirector(
 		if (stopSpawning || promoteQueued) return
 		if (tracked.any { it.kind == Kind.REAL && it.lineId == parked.lineId && !it.dead }) return
 		promoteQueued = true
-		val delay = ClassicOdds.delayZeroOrOneStep(random)
+		val delay = ClassicOdds.trueFakeResumeDelay(random)
 		schedule(delay, speed()) {
 			promoteQueued = false
 			reservedTrueFake = null
@@ -325,20 +341,19 @@ class ClassicDirector(
 		if (stopSpawning || reservedTrueFake != null || promoteQueued || fallbackQueued) return
 		if (currentLineId == 0 || currentLineId in handoffDone) return
 		if (tracked.any { it.kind == Kind.REAL && it.lineId == currentLineId && !it.dead }) return
-		fallbackQueued = true
 		val line = currentLineId
-		val delay = ClassicOdds.delayZeroOrOneStep(random)
-		schedule(delay, speed()) {
-			fallbackQueued = false
-			if (line !in handoffDone && reservedTrueFake == null && !stopSpawning) {
-				spawnFullWave(closingLine = line)
-			}
-		}
+		val previous = closedDir
+		val sameBias = previous != null && !closedAfterReturn
+		spawnFullWave(closingLine = line, previousDir = previous, repeatDirection = sameBias)
 	}
 
 	private fun promote(wall: Tracked) {
 		if (wall.dead) return
-		val plan = WallPlan.roll(random, allowRush = false)
+		val plan = WallPlan.roll(
+			random,
+			allowRush = false,
+			hunger = ClassicOdds.hunger(elapsed(), timedSeconds())
+		)
 		wall.kind = Kind.REAL
 		wall.plan = plan
 		wall.instance.isFake = false
@@ -359,7 +374,12 @@ class ClassicDirector(
 		}
 	}
 
-	private fun spawnFullWave(closingLine: Int? = null, allowRush: Boolean = true) {
+	private fun spawnFullWave(
+		closingLine: Int? = null,
+		allowRush: Boolean = true,
+		previousDir: WallDirection? = null,
+		repeatDirection: Boolean = false
+	) {
 		if (stopSpawning) return
 		if (reservedTrueFake != null) return
 		fallbackQueued = false
@@ -370,20 +390,26 @@ class ClassicDirector(
 		val waveId = nextWaveId++
 		val lineId = nextLineId++
 		currentLineId = lineId
-		val realDir = WallDirection.entries[random.nextInt(4)]
-		val fakeCount = ClassicOdds.fakeCount(elapsed(), timedSeconds(), random)
-		val fakeDirs = fakeDirections(realDir, fakeCount)
+		val hunger = ClassicOdds.hunger(elapsed(), timedSeconds())
+		val realPlan = WallPlan.roll(random, allowRush = allowRush, hunger = hunger)
+		val realDir = ClassicOdds.nextDirection(random, previousDir, repeatDirection)
+		val count = ClassicOdds.fakeCount(
+			random,
+			hunger,
+			willReturn = realPlan.willReturn,
+			followup = realPlan.followupAt != null
+		)
+		val fakeDirs = fakeDirections(realDir, count, preferOpposite = realPlan.willReturn)
 		val vanishAt = ClassicOdds.fakeVanishAt(random)
 		val sideFakes = fakeDirs.withIndex().filter { it.value != realDir.opposite() }
 		val trueFakeIndex =
-			if (sideFakes.isNotEmpty() && random.nextDouble() < ClassicOdds.trueFake) {
+			if (sideFakes.isNotEmpty() && random.nextDouble() < ClassicOdds.trueFakeChance(hunger)) {
 				sideFakes[random.nextInt(sideFakes.size)].index
 			} else {
 				-1
 			}
 		reservedTrueFake = null
-		val fakeStopAt = if (trueFakeIndex >= 0) 7 else ClassicOdds.stopAt(random)
-		val realPlan = WallPlan.roll(random, allowRush = allowRush)
+		val fakeStopAt = ClassicOdds.stopAt(random)
 		val real = place(
 			direction = realDir,
 			fake = false,
@@ -408,7 +434,7 @@ class ClassicDirector(
 				plan = WallPlan(rush = false, followupAt = null, returnAtOff = null, returnFollowup = false),
 				waveId = waveId,
 				lineId = lineId,
-				stopAt = fakeStopAt,
+				stopAt = if (trueFake) ClassicOdds.trueFakeStopAt(random) else fakeStopAt,
 				fakeVanishAt = vanishAt,
 				followupDepth = 0
 			)
@@ -418,9 +444,15 @@ class ClassicDirector(
 		}
 	}
 
-	private fun fakeDirections(real: WallDirection, count: Int): List<WallDirection> {
+	private fun fakeDirections(real: WallDirection, count: Int, preferOpposite: Boolean): List<WallDirection> {
 		if (count <= 0) return emptyList()
-		return WallDirection.entries.filter { it != real }.shuffled(random).take(count.coerceIn(1, 3))
+		val n = count.coerceIn(1, 3)
+		val others = WallDirection.entries.filter { it != real }
+		if (preferOpposite && random.nextBoolean()) {
+			val rest = others.filter { it != real.opposite() }.shuffled(random)
+			return (listOf(real.opposite()) + rest).take(n)
+		}
+		return others.shuffled(random).take(n)
 	}
 
 	private fun spawnFollowup(parent: Tracked, direction: WallDirection) {
@@ -430,12 +462,18 @@ class ClassicDirector(
 			direction = direction,
 			fake = false,
 			kind = Kind.REAL,
-			plan = WallPlan.roll(random, allowRush = false),
+			plan = WallPlan.roll(
+				random,
+				allowRush = false,
+				hunger = ClassicOdds.hunger(elapsed(), timedSeconds()),
+				followupChild = true
+			),
 			waveId = parent.waveId,
 			lineId = parent.lineId,
 			stopAt = 0,
 			fakeVanishAt = parent.fakeVanishAt,
-			followupDepth = parent.followupDepth + 1
+			followupDepth = parent.followupDepth + 1,
+			cruiseTicks = parent.instance.cruiseTicks
 		)
 	}
 
@@ -448,7 +486,8 @@ class ClassicDirector(
 		lineId: Int,
 		stopAt: Int,
 		fakeVanishAt: Int,
-		followupDepth: Int
+		followupDepth: Int,
+		cruiseTicks: Int? = null
 	): Tracked? {
 		val structure = WallPicker.pick(library, config.mapId, difficulty(), config.difficultyWeights) ?: return null
 		val instance = spawner.spawn(
@@ -456,7 +495,7 @@ class ClassicDirector(
 			structureId = structure,
 			isFake = fake,
 			groupId = waveId,
-			cruiseTicks = speed(),
+			cruiseTicks = cruiseTicks ?: speed(),
 			rush = plan.rush && !fake
 		) ?: return null
 		val wall = Tracked(

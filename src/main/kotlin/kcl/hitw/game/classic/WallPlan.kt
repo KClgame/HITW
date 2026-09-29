@@ -10,12 +10,12 @@ data class WallPlan(
 ) {
 	val willReturn: Boolean get() = returnAtOff != null
 
-	fun withForcedReturn(random: Random): WallPlan {
-		val returnFollowup = random.nextDouble() < ClassicOdds.returnFollowup
+	fun withForcedReturn(random: Random, hunger: Double = 0.5): WallPlan {
+		val at = ClassicOdds.returnAtOff(random, hunger, rush)
 		return copy(
-			rush = false,
-			returnAtOff = ClassicOdds.returnAtOff(random, returnFollowup),
-			returnFollowup = returnFollowup
+			followupAt = null,
+			returnAtOff = at,
+			returnFollowup = ClassicOdds.wantsReturnFollowup(random, at)
 		)
 	}
 
@@ -23,25 +23,20 @@ data class WallPlan(
 		fun roll(
 			random: Random,
 			allowFollowup: Boolean = true,
-			allowRush: Boolean = true
+			allowRush: Boolean = true,
+			hunger: Double = 0.5,
+			followupChild: Boolean = false
 		): WallPlan {
-			val branch = random.nextDouble()
-			val followup = allowFollowup && branch < ClassicOdds.followup
-			val ret = !followup && branch < ClassicOdds.followup + ClassicOdds.returnChance
-			val rush = allowRush && !ret && random.nextDouble() < ClassicOdds.rush
-			if (followup) {
-				return WallPlan(rush, ClassicOdds.followupAt(random, rush), null, false)
+			val rushRoll = allowRush && random.nextDouble() < ClassicOdds.rushChance(hunger)
+			return when (ClassicOdds.branch(random, hunger, followupChild, rushRoll, allowFollowup)) {
+				ClassicOdds.Branch.FOLLOWUP ->
+					WallPlan(rush = false, ClassicOdds.followupAt(random), null, false)
+				ClassicOdds.Branch.RETURN -> {
+					val at = ClassicOdds.returnAtOff(random, hunger, rushRoll)
+					WallPlan(rushRoll, null, at, ClassicOdds.wantsReturnFollowup(random, at))
+				}
+				ClassicOdds.Branch.NEITHER -> WallPlan(rushRoll, null, null, false)
 			}
-			if (ret) {
-				val returnFollowup = random.nextDouble() < ClassicOdds.returnFollowup
-				return WallPlan(
-					rush = false,
-					followupAt = null,
-					returnAtOff = ClassicOdds.returnAtOff(random, returnFollowup),
-					returnFollowup = returnFollowup
-				)
-			}
-			return WallPlan(rush, null, null, false)
 		}
 	}
 }

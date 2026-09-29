@@ -79,8 +79,6 @@ class HitwConfig(private val plugin: HITWplugin) {
 		world.setSpawnLocation(Location(world, x, y, z).also { facingCenter(it) })
 	}
 
-	/** Per-map intro teleports. Offsets from origin block (0,0); feet at block center. */
-	var mapSpawns: MutableMap<String, MutableList<MapSpawn>> = HashMap()
 	/** Per-map post-death teleports. 3D offsets from origin; used in add order. */
 	var mapDeathSpawns: MutableMap<String, MutableList<MapSpawn>> = HashMap()
 
@@ -141,7 +139,6 @@ class HitwConfig(private val plugin: HITWplugin) {
 		if (sizes.isNotEmpty()) {
 			shrinkSizes = sizes
 		}
-		loadMapSpawns(cfg)
 		loadMapDeathSpawns(cfg)
 	}
 
@@ -223,27 +220,6 @@ class HitwConfig(private val plugin: HITWplugin) {
 		return cfg.getInt("death-fall-blocks", 5).coerceAtLeast(1)
 	}
 
-	fun spawnsFor(map: String = mapId): List<MapSpawn> = mapSpawns[map].orEmpty()
-
-	fun addSpawn(x: Int, z: Int, y: Int = 1, map: String = mapId) {
-		val list = mapSpawns.getOrPut(map) { ArrayList() }
-		list.add(MapSpawn(x, y, z))
-		writeSpawns(map)
-	}
-
-	fun removeSpawn(index: Int, map: String = mapId): Boolean {
-		val list = mapSpawns[map] ?: return false
-		if (index !in list.indices) return false
-		list.removeAt(index)
-		writeSpawns(map)
-		return true
-	}
-
-	fun clearSpawns(map: String = mapId) {
-		mapSpawns[map] = ArrayList()
-		writeSpawns(map)
-	}
-
 	fun deathSpawnsFor(map: String = mapId): List<MapSpawn> = mapDeathSpawns[map].orEmpty()
 
 	fun addDeathSpawn(x: Int, y: Int, z: Int, map: String = mapId) {
@@ -263,31 +239,6 @@ class HitwConfig(private val plugin: HITWplugin) {
 	fun clearDeathSpawns(map: String = mapId) {
 		mapDeathSpawns[map] = ArrayList()
 		writeDeathSpawns(map)
-	}
-
-	private fun loadMapSpawns(cfg: FileConfiguration) {
-		val loaded = HashMap<String, MutableList<MapSpawn>>()
-		val maps = cfg.getConfigurationSection("maps") ?: return run { mapSpawns = loaded }
-		for (id in maps.getKeys(false)) {
-			val rows = maps.getMapList("$id.spawns")
-			val list = ArrayList<MapSpawn>()
-			for (row in rows) {
-				val x = (row["x"] as? Number)?.toInt() ?: continue
-				val z = (row["z"] as? Number)?.toInt() ?: continue
-				val y = (row["y"] as? Number)?.toInt() ?: 1
-				list.add(MapSpawn(x, y, z))
-			}
-			loaded[id] = list
-		}
-		mapSpawns = loaded
-	}
-
-	private fun writeSpawns(map: String) {
-		val list = mapSpawns[map].orEmpty().map { spawn ->
-			linkedMapOf("x" to spawn.x, "y" to spawn.y, "z" to spawn.z)
-		}
-		plugin.config.set("maps.$map.spawns", list)
-		plugin.saveConfig()
 	}
 
 	private fun loadMapDeathSpawns(cfg: FileConfiguration) {

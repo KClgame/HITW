@@ -11,6 +11,8 @@ repositories {
 
 dependencies {
     compileOnly(libs.paper.api)
+    // Paper 26.2 ships Netty 4.2.15. Compile only; do not shade it into the plugin.
+    compileOnly("io.netty:netty-transport:4.2.15.Final")
     implementation(libs.kotlin.stdlib)
 }
 
@@ -54,6 +56,7 @@ tasks {
     }
 
     processResources {
+        inputs.property("version", version)
         val props = mapOf("version" to version)
         filesMatching("plugin.yml") {
             expand(props)

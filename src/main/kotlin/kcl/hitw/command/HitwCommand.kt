@@ -1,6 +1,8 @@
 package kcl.hitw.command
 
 import kcl.hitw.HITWplugin
+import kcl.hitw.item.OnePunchGlove
+import org.bukkit.Bukkit
 import org.bukkit.command.Command
 import org.bukkit.command.CommandExecutor
 import org.bukkit.command.CommandSender
@@ -15,7 +17,7 @@ class HitwCommand(private val plugin: HITWplugin) : CommandExecutor, TabComplete
 		}
 		when (args.firstOrNull()?.lowercase()) {
 			null, "help" -> sender.sendMessage(
-				"/hitw map <name> | maps | profile [name] | setorigin [x y z] | spawn [add|list|remove|clear] | death [add|list|remove|clear] | fall [blocks] | start [infinite|timed] | stop | pause | resume | reload | status | clear | test [id]"
+				"/hitw map <name> | maps | profile [name] | setorigin [x y z] | death [add|list|remove|clear] | fall [blocks] | glove [player] | start [infinite|timed] | stop | pause | resume | reload | status | clear | test [id]"
 			)
 			"setorigin" -> setOrigin(sender, args)
 			"maps" -> listMaps(sender)
@@ -46,7 +48,7 @@ class HitwCommand(private val plugin: HITWplugin) : CommandExecutor, TabComplete
 			}
 			"status" -> sender.sendMessage(plugin.session.statusLine())
 			"fall" -> setFall(sender, args.getOrNull(1))
-			"spawn" -> handleSpawn(sender, args)
+			"glove" -> giveGlove(sender, args.getOrNull(1))
 			"death" -> handleDeath(sender, args)
 			"test" -> runTest(sender, args.getOrNull(1))
 			else -> sender.sendMessage("Unknown subcommand.")
@@ -54,48 +56,25 @@ class HitwCommand(private val plugin: HITWplugin) : CommandExecutor, TabComplete
 		return true
 	}
 
-	private fun handleSpawn(sender: CommandSender, args: Array<out String>) {
-		val cfg = plugin.hitwConfig
-		when (args.getOrNull(1)?.lowercase()) {
-			null, "list" -> {
-				val points = cfg.spawnsFor()
-				sender.sendMessage("Map ${cfg.mapId} spawns (origin=0,0 block, teleport at +0.5/+0.5):")
-				if (points.isEmpty()) {
-					sender.sendMessage("  (none — stand on a block and /hitw spawn add)")
-					return
-				}
-				points.forEachIndexed { i, p ->
-					sender.sendMessage("  [$i] x=${p.x} z=${p.z} y=${p.y}  ->  ${cfg.originX + p.x + 0.5} ${cfg.originY + p.y} ${cfg.originZ + p.z + 0.5}")
-				}
+	private fun giveGlove(sender: CommandSender, name: String?) {
+		val target = when {
+			name.isNullOrBlank() && sender is Player -> sender
+			name.isNullOrBlank() -> {
+				sender.sendMessage("Usage: /hitw glove <player>")
+				return
 			}
-			"add" -> {
-				if (sender !is Player) {
-					sender.sendMessage("Stand on the spawn block and /hitw spawn add")
-					return
-				}
-				val x = sender.location.blockX - cfg.originX
-				val z = sender.location.blockZ - cfg.originZ
-				cfg.addSpawn(x, z, y = 1)
-				sender.sendMessage("Added spawn (${x}, ${z}) relative to origin. Center: ${cfg.originX + x + 0.5}, ${cfg.originY + 1}, ${cfg.originZ + z + 0.5}")
-			}
-			"remove" -> {
-				val index = args.getOrNull(2)?.toIntOrNull()
-				if (index == null) {
-					sender.sendMessage("Usage: /hitw spawn remove <index>")
-					return
-				}
-				if (cfg.removeSpawn(index)) {
-					sender.sendMessage("Removed spawn [$index].")
-				} else {
-					sender.sendMessage("No spawn at index $index.")
-				}
-			}
-			"clear" -> {
-				cfg.clearSpawns()
-				sender.sendMessage("Cleared all spawns for ${cfg.mapId}.")
-			}
-			else -> sender.sendMessage("Usage: /hitw spawn <add|list|remove|clear>")
+			else -> Bukkit.getPlayerExact(name)
 		}
+		if (target == null) {
+			sender.sendMessage("Player not online.")
+			return
+		}
+		val leftover = target.inventory.addItem(OnePunchGlove.create(plugin))
+		if (leftover.isNotEmpty()) {
+			sender.sendMessage("${target.name}'s inventory is full.")
+			return
+		}
+		sender.sendMessage("Gave One-Punch Glove to ${target.name}.")
 	}
 
 	private fun handleDeath(sender: CommandSender, args: Array<out String>) {
@@ -271,7 +250,7 @@ class HitwCommand(private val plugin: HITWplugin) : CommandExecutor, TabComplete
 			plugin.session.broadcastGameOver(winners)
 			sender.sendMessage("Played scoring + game-over (${winners.size} winner(s)). Match was not stopped.")
 		},
-		"tied" to TestItem("Victory recap: tick + stats (5s after a real time-up)") { sender ->
+		"tied" to TestItem("Victory title + recap: tick + stats (5s after a real time-up)") { sender ->
 			if (sender !is Player) {
 				sender.sendMessage("Run /hitw test tied in-game.")
 				return@TestItem
@@ -279,7 +258,7 @@ class HitwCommand(private val plugin: HITWplugin) : CommandExecutor, TabComplete
 			plugin.session.playTiedTest(sender)
 			sender.sendMessage("Played tied recap. Match was not stopped.")
 		},
-		"elim" to TestItem("Death recap: skull + eliminated in 2nd / stats") { sender ->
+		"elim" to TestItem("Eliminated title + death recap: skull + eliminated in 2nd / stats") { sender ->
 			if (sender !is Player) {
 				sender.sendMessage("Run /hitw test elim in-game.")
 				return@TestItem
@@ -335,7 +314,7 @@ class HitwCommand(private val plugin: HITWplugin) : CommandExecutor, TabComplete
 
 	override fun onTabComplete(sender: CommandSender, command: Command, alias: String, args: Array<out String>): List<String> {
 		if (args.size == 1) {
-			return listOf("setorigin", "map", "maps", "profile", "spawn", "death", "fall", "start", "stop", "pause", "resume", "reload", "status", "clear", "test", "help")
+			return listOf("setorigin", "map", "maps", "profile", "death", "fall", "glove", "start", "stop", "pause", "resume", "reload", "status", "clear", "test", "help")
 				.filter { it.startsWith(args[0].lowercase()) }
 		}
 		if (args.size == 2 && args[0].equals("start", true)) {
@@ -350,8 +329,8 @@ class HitwCommand(private val plugin: HITWplugin) : CommandExecutor, TabComplete
 		if (args.size == 2 && args[0].equals("test", true)) {
 			return tests.keys.filter { it.startsWith(args[1].lowercase()) }
 		}
-		if (args.size == 2 && args[0].equals("spawn", true)) {
-			return listOf("add", "list", "remove", "clear").filter { it.startsWith(args[1].lowercase()) }
+		if (args.size == 2 && args[0].equals("glove", true)) {
+			return Bukkit.getOnlinePlayers().map { it.name }.filter { it.startsWith(args[1], true) }
 		}
 		if (args.size == 2 && args[0].equals("death", true)) {
 			return listOf("add", "list", "remove", "clear").filter { it.startsWith(args[1].lowercase()) }

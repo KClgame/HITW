@@ -2,15 +2,13 @@
 
 Paper **26.2** 的 Hole in the Wall 小游戏。作者 **KCl**。
 
-**v1.1.2**：classic demo + 死后传送点、朝向台心、出墙第一下贴墙充能。
+**v1.1.3**：计分板、极限心、One-Punch Glove，classic 出墙按 23 局记录重拟合。
 
 [![Paper](https://img.shields.io/badge/Paper-26.2-blue)](https://papermc.io/)
 [![Java](https://img.shields.io/badge/Java-25-orange)](https://adoptium.net/)
 [![License](https://img.shields.io/badge/license-CC0-lightgrey)](LICENSE)
 
 **插件仓库：** https://github.com/KClgame/HITW  
-**HUD 资源包：** https://github.com/KClgame/resource/releases/tag/v1.1.0
-
 从零开一局：[`docs/使用手册.md`](docs/使用手册.md)  
 Classic 出墙规则：[`docs/出墙逻辑.md`](docs/出墙逻辑.md)
 
@@ -21,9 +19,9 @@ Classic 出墙规则：[`docs/出墙逻辑.md`](docs/出墙逻辑.md)
 - 自带 classic 墙（easy/medium/difficult/extreme）和平台 `0/1/2` + 开场/缩圈过渡 `_t`
 - `/hitw start timed`：冒险式开场（标题、倒计时、`classic_0_t` 屏障笼）→ Game Started → 出墙
 - 掉下平台淘汰（烟花瞬爆、淘汰音、5 秒后个人结算卡）；时间到立刻 scoring + Winner(s) + Game Over，5 秒后胜利数据卡
-- 对局生存模式但不能敲方块；免疫摔落/挤压；玩家互点无伤害无击退（有空挥音）；血量打中会回满
+- 进服包标记 hardcore，血条是极限心，不改世界难度。对局中玩家为冒险模式，不能敲方块；饥饿效果不掉饱食度；免疫摔落（含摔落音效）、挤压和窒息。玩家之间不能互打，除非背包里有 One-Punch Glove。打中会击退和僵直，但不掉血、打不死
 - 跳跃 II（无粒子）；死亡不强制点重生，自己点完送回出生点
-- 需要客户端 **MCCI 材质** 才有图标和 `mcc:` 音效；服务器资源包可藏血条/饥饿条
+- 需要客户端 **MCCI 材质** 才有 Pinch 字体、计分板图标和 `mcc:` 音效。服务器不再下发材质包
 
 ---
 
@@ -42,34 +40,19 @@ Kotlin 标准库已打进 jar。
 
 ## 安装
 
-1. 从 [Releases](https://github.com/KClgame/HITW/releases) 下载 `hitw-1.1.2.jar`，或：
+1. 从 [Releases](https://github.com/KClgame/HITW/releases) 下载 `hitw-1.1.3.jar`，或：
 
    ```bat
    gradlew.bat build -x test
    ```
 
-2. 把 `build/libs/hitw-1.1.2.jar` 放到 Paper 的 `plugins/`。
+2. 把 `build/libs/hitw-1.1.3.jar` 放到 Paper 的 `plugins/`。
 3. 启动一次。插件会把自带 classic 墙/平台写到 `plugins/Hitw/walls/` 和 `platforms/`（已有同名文件不覆盖）。
 4. 客户端启用 **MCCI** 材质。
-5. （可选）服务器资源包藏 HUD，见下方。
-6. 进游戏站在 12×12 地板 **最小角**，`/hitw setorigin`，再 `/hitw spawn add` 记出生点。
-7. `/hitw start timed`。
+5. 进游戏站在 12×12 地板 **最小角**，`/hitw setorigin`。开局会在平台上随机散开，不用记出生点。
+6. `/hitw start timed`。
 
 IDEA：Gradle wrapper **9.7**，任务 `runServer`，26.2 客户端连 `127.0.0.1`。
-
----
-
-## 服务器资源包（藏血条/饥饿）
-
-插件**不会**在对局里动态推包。用 `server.properties` 固定加载：
-
-```properties
-resource-pack=https://github.com/KClgame/resource/releases/download/v1.1.0/hitw-hud-hide.zip
-resource-pack-sha1=6e6076bf141b24ef540d63f81d428805c4f6f7c8
-require-resource-pack=true
-```
-
-改完必须**整服重启**。本地副本也会写到 `plugins/Hitw/hitw-hud-hide.zip`。
 
 ---
 
@@ -83,7 +66,6 @@ require-resource-pack=true
 | `/hitw map <name>` | 选地图 |
 | `/hitw profile [name]` | `default` 正式进程；`test` 每 30s 从 10 加到 2 |
 | `/hitw setorigin` | 脚下为 12×12 最小角，并铺 `(map)_0` |
-| `/hitw spawn add\|list\|remove\|clear` | 相对原点的出生点（方块中心） |
 | `/hitw fall [n]` | 掉到平台以下多少格淘汰 |
 | `/hitw start timed` / `infinite` | 限时 / 无限 |
 | `/hitw pause` / `resume` | 暂停 / 继续 |
@@ -120,17 +102,17 @@ require-resource-pack=true
 
 Classic 出墙细节见 [`docs/出墙逻辑.md`](docs/出墙逻辑.md)。
 
-接下来：[`docs/TODO.md`](docs/TODO.md)（trapsystem、出墙规律拟合）。
+接下来：[`docs/TODO.md`](docs/TODO.md)（trapsystem）。
 
 ---
 
 ## English
 
-Paper **26.2** Hole in the Wall by **KCl**. **v1.1.2** adds death teleports, cardinal facing to the platform, and a first-push charge when pistons spawn flush to a wall.
+Paper **26.2** Hole in the Wall by **KCl**. **v1.1.3** adds the MCCI sidebar and boss-bar clock, hardcore hearts without changing world difficulty, and the One-Punch Glove.
 
-Timed start plays an MCC-style intro, then walls. Drop off the platform to eliminate. Client should use the MCCI resource pack for icons/sounds. Server pack hides vanilla health/hunger and supplies `hitw:icon`. Next: trapsystem, spawn-pattern fitting.
+Timed start plays an MCC-style intro, then walls. Drop off the platform to eliminate. Client should use the MCCI resource pack for the Pinch font, icons, and sounds. The login packet marks hardcore so hearts use the hardcore sprites, without changing world difficulty. Players are set to adventure, with the hunger effect held so food does not drop. Next: trapsystem.
 
-Stand on the min corner of a 12×12 floor, `/hitw setorigin`, `/hitw spawn add`, `/hitw start timed`.
+Stand on the min corner of a 12×12 floor, `/hitw setorigin`, `/hitw start timed`. Players are scattered on random platform blocks. Before walls start, falling through the death line sends them back to their own block.
 
 ---
 

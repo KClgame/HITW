@@ -5,23 +5,23 @@ import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.format.NamedTextColor
 
 /**
- * HITW private-use glyphs in font `hitw:icon` (server resource pack).
+ * Chat glyphs from the installed MCCI pack, font `mcc:icon`.
  *
- * | Char   | Glyph   |
- * | U+E000 | HITW    |
- * | U+E001 | tick    |
- * | U+E002 | warning |
- * | U+E003 | skull   |
- * | U+E004 | points  |
+ * | Char   | File                                      |
+ * | U+E159 | game_icons/game_hole_in_the_wall_small.png |
+ * | U+E3B3 | tick_small.png                            |
+ * | U+E40A | warning_red.png                           |
+ * | U+E306 | skull_small.png                           |
+ * | U+E2FD | score_point.png                           |
  */
 object HitwIcons {
-	val FONT: Key = Key.key("hitw", "icon")
+	val FONT: Key = Key.key("mcc", "icon")
 
-	const val HITW: String = "\uE000"
-	const val TICK: String = "\uE001"
-	const val WARNING: String = "\uE002"
-	const val SKULL: String = "\uE003"
-	const val POINTS: String = "\uE004"
+	const val HITW: String = "\uE159"
+	const val TICK: String = "\uE3B3"
+	const val WARNING: String = "\uE40A"
+	const val SKULL: String = "\uE306"
+	const val POINTS: String = "\uE2FD"
 
 	fun glyph(char: String): Component =
 		Component.text(char).font(FONT).color(NamedTextColor.WHITE)
