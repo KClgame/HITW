@@ -2,7 +2,7 @@
 
 Paper **26.2** 的 Hole in the Wall 小游戏。作者 **KCl**。
 
-**v1.1.3**：计分板、极限心、One-Punch Glove，classic 出墙按 23 局记录重拟合。
+**v1.2.0**：trap remake。陷阱重做并接进对局。
 
 [![Paper](https://img.shields.io/badge/Paper-26.2-blue)](https://papermc.io/)
 [![Java](https://img.shields.io/badge/Java-25-orange)](https://adoptium.net/)
@@ -40,13 +40,13 @@ Kotlin 标准库已打进 jar。
 
 ## 安装
 
-1. 从 [Releases](https://github.com/KClgame/HITW/releases) 下载 `hitw-1.1.3.jar`，或：
+1. 从 [Releases](https://github.com/KClgame/HITW/releases) 下载 `hitw-1.2.0.jar`，或：
 
    ```bat
    gradlew.bat build -x test
    ```
 
-2. 把 `build/libs/hitw-1.1.3.jar` 放到 Paper 的 `plugins/`。
+2. 把 `build/libs/hitw-1.2.0.jar` 放到 Paper 的 `plugins/`。
 3. 启动一次。插件会把自带 classic 墙/平台写到 `plugins/Hitw/walls/` 和 `platforms/`（已有同名文件不覆盖）。
 4. 客户端启用 **MCCI** 材质。
 5. 进游戏站在 12×12 地板 **最小角**，`/hitw setorigin`。开局会在平台上随机散开，不用记出生点。
@@ -102,15 +102,15 @@ IDEA：Gradle wrapper **9.7**，任务 `runServer`，26.2 客户端连 `127.0.0.
 
 Classic 出墙细节见 [`docs/出墙逻辑.md`](docs/出墙逻辑.md)。
 
-接下来：[`docs/TODO.md`](docs/TODO.md)（trapsystem）。
+待办见 [`docs/TODO.md`](docs/TODO.md)。当前没有排期中的条目。
 
 ---
 
 ## English
 
-Paper **26.2** Hole in the Wall by **KCl**. **v1.1.3** adds the MCCI sidebar and boss-bar clock, hardcore hearts without changing world difficulty, and the One-Punch Glove.
+Paper **26.2** Hole in the Wall by **KCl**. **v1.2.0** is a minor update. The theme is the trap remake: traps run on the match clock.
 
-Timed start plays an MCC-style intro, then walls. Drop off the platform to eliminate. Client should use the MCCI resource pack for the Pinch font, icons, and sounds. The login packet marks hardcore so hearts use the hardcore sprites, without changing world difficulty. Players are set to adventure, with the hunger effect held so food does not drop. Next: trapsystem.
+Timed start plays an MCC-style intro, then walls. Drop off the platform to eliminate. Client should use the MCCI resource pack for the Pinch font, icons, and sounds. The login packet marks hardcore so hearts use the hardcore sprites, without changing world difficulty. Players are set to adventure, with the hunger effect held so food does not drop.
 
 Stand on the min corner of a 12×12 floor, `/hitw setorigin`, `/hitw start timed`. Players are scattered on random platform blocks. Before walls start, falling through the death line sends them back to their own block.
 
