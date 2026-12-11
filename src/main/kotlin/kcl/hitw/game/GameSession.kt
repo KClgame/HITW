@@ -3,6 +3,7 @@ package kcl.hitw.game
 import kcl.hitw.HITWplugin
 import kcl.hitw.config.HitwConfig
 import kcl.hitw.game.classic.ClassicDirector
+import kcl.hitw.trap.TrapController
 import kcl.hitw.wall.WallDifficulty
 import kcl.hitw.wall.WallSpawner
 import net.kyori.adventure.bossbar.BossBar
@@ -36,6 +37,12 @@ class GameSession(
 		private set
 	var opening: Boolean = false
 		private set
+	var standby: Boolean = false
+		private set
+
+	val traps = TrapController(plugin, config, this)
+
+	fun inMatchRules(): Boolean = running || standby
 
 	var survivedWalls: Int = 0
 		private set
@@ -75,7 +82,6 @@ class GameSession(
 	private val recapTasks = ArrayList<BukkitTask>()
 	private val recapDelayTicks = 5L * 20L
 	private val sounds = MatchSounds(plugin)
-	private val pendingElimSound = HashSet<UUID>()
 	private val pendingDeathSeat = HashMap<UUID, Location>()
 	private val pendingElimPlace = HashMap<UUID, Int>()
 	/** Platform block each player was given. Kept until the next round places everyone again. */
@@ -164,10 +170,89 @@ class GameSession(
 		opening = false
 		spawner.clearOpeningCage()
 		spawner.placePlatform(0)
+		traps.beginMatch()
 		director.spawnOpening()
 		tickTask = plugin.server.scheduler.runTaskTimer(plugin, Runnable { tickWalls() }, 1L, 1L)
 		secondTask = plugin.server.scheduler.runTaskTimer(plugin, Runnable { tickSecond() }, 20L, 20L)
 		broadcast(RoundEnd.gameStartedLine())
+	}
+
+	fun alivePlayers(): List<Player> =
+		alive.mapNotNull { Bukkit.getPlayer(it) }.filter { it.isOnline && !it.isDead && it.gameMode != GameMode.SPECTATOR }
+
+	fun startedPlayerCount(): Int = startPlayerCount
+
+	fun noteTrapActivated() {
+		survivedTraps++
+	}
+
+	fun trapStandSpots(): List<Location> {
+		val world = config.world() ?: return emptyList()
+		return openSpots(world)
+	}
+
+	fun refreshMatchJump() {
+		if (!inMatchRules()) return
+		val jump = PotionEffect(
+			PotionEffectType.JUMP_BOOST,
+			PotionEffect.INFINITE_DURATION,
+			1,
+			true,
+			false,
+			false,
+		)
+		alivePlayers().forEach { player -> player.addPotionEffect(jump) }
+	}
+
+	fun enterStandby(): String {
+		stop(announce = false)
+		standby = true
+		elapsedSeconds = 0
+		survivedWalls = 0
+		survivedTraps = 0
+		shrinkState = 0
+		trapFrequencySeconds = 20
+		currentStepTicks = config.speedStart
+		currentDifficulty = config.difficultyStart
+		stopSpawning = false
+		alive.clear()
+		Bukkit.getOnlinePlayers().forEach { alive.add(it.uniqueId) }
+		startPlayerCount = alive.size
+		shownAlive = startPlayerCount
+		nextDeathSeat = 0
+		if (!spawner.placeTransition(0)) {
+			spawner.placePlatform(0)
+		}
+		teleportAllOntoPlatform()
+		applyMatchMode()
+		giveJumpBoost()
+		traps.arm()
+		return "Standby. Adventure, jump II, on the platform. /hitw trap continue starts the match."
+	}
+
+	fun continueMatch(): String {
+		if (!standby) return "Not in standby. /hitw trap standby"
+		standby = false
+		running = true
+		paused = false
+		opening = false
+		elapsedSeconds = 0
+		trapFrequencySeconds = 20
+		currentStepTicks = config.speedStart
+		currentDifficulty = config.difficultyStart
+		director.reset()
+		spawner.clearOpeningCage()
+		spawner.placePlatform(0)
+		traps.beginMatch()
+		director.spawnOpening()
+		tickTask?.cancel()
+		secondTask?.cancel()
+		tickTask = plugin.server.scheduler.runTaskTimer(plugin, Runnable { tickWalls() }, 1L, 1L)
+		secondTask = plugin.server.scheduler.runTaskTimer(plugin, Runnable { tickSecond() }, 20L, 20L)
+		if (config.timedMode) showClock(config.timedSeconds)
+		sidebar.show()
+		broadcast(RoundEnd.gameStartedLine())
+		return "Match continued."
 	}
 
 	private fun teleportAllOntoPlatform() {
@@ -296,13 +381,13 @@ class GameSession(
 	}
 
 	fun pause() {
-		if (!running || paused) return
+		if (paused || !inMatchRules()) return
 		paused = true
 		broadcast("HITW paused.")
 	}
 
 	fun resume() {
-		if (!running || !paused) return
+		if (!paused || !inMatchRules()) return
 		paused = false
 		broadcast("HITW resumed.")
 	}
@@ -317,17 +402,18 @@ class GameSession(
 		intro?.cancel()
 		intro = null
 		if (announce && ended) {
-			sounds.gameEnded(playWin = false)
+			sounds.gameEnded()
 		} else {
 			sounds.stopOvertime()
 		}
 		opening = false
+		standby = false
+		traps.shutdown()
 		director.clear()
 		spawner.clearArena()
 		running = false
 		paused = false
 		alive.clear()
-		pendingElimSound.clear()
 		hideClock()
 		sidebar.hide()
 		clearMatchEffects()
@@ -352,6 +438,7 @@ class GameSession(
 			finishPlaces[id] = place
 		}
 		shownAlive = alive.size
+		announceDeath(id, name)
 		sidebar.refresh()
 		scheduleRecap {
 			val target = Bukkit.getPlayer(id) ?: return@scheduleRecap
@@ -368,8 +455,9 @@ class GameSession(
 			if (config.timedMode) {
 				finishRound(timeExpired = false)
 			} else {
-				sounds.gameEnded(playWin = false)
+				sounds.gameEnded()
 				broadcastGameOver(emptyList())
+				showGameOverTitles()
 				stop(announce = false)
 			}
 		}
@@ -388,20 +476,44 @@ class GameSession(
 		}
 		val seat = pendingDeathSeat.remove(event.player.uniqueId) ?: return
 		event.respawnLocation = seat
-		val playSound = pendingElimSound.remove(event.player.uniqueId)
 		plugin.server.scheduler.runTask(plugin, Runnable {
 			if (!event.player.isOnline) return@Runnable
 			event.player.teleport(seat)
-			if (playSound) {
-				sounds.earlyElimination(event.player)
-			}
 			showEliminatedTitle(event.player)
 		})
 	}
 
+	/** Others see the score chip and gain the points. The dead player sees neither. */
+	private fun announceDeath(victim: UUID, name: String) {
+		val rank = plugin.hitwConfig.playerRank(victim)
+		val plus = plugin.hitwConfig.playerPlus(victim)
+		val self = RoundEnd.deathLine(name, rank, plus, showScore = false)
+		val scored = RoundEnd.deathLine(name, rank, plus, showScore = true)
+		for (viewer in Bukkit.getOnlinePlayers()) {
+			if (viewer.uniqueId == victim) {
+				viewer.sendMessage(self)
+				continue
+			}
+			coinScores[viewer.uniqueId] = (coinScores[viewer.uniqueId] ?: 0) + RoundEnd.DEATH_SCORE
+			viewer.sendMessage(scored)
+		}
+	}
+
 	private fun showEliminatedTitle(player: Player) {
 		val place = pendingElimPlace.remove(player.uniqueId) ?: return
-		player.showTitle(RoundEnd.resultTitle(victory = false, place = place))
+		val kind = if (running) RoundEnd.EndTitle.ELIMINATED else RoundEnd.EndTitle.GAME_OVER
+		player.showTitle(RoundEnd.resultTitle(kind, place))
+		sounds.smallSuccess(player)
+	}
+
+	/** Players already back from the death screen. Anyone still on that screen gets the title on respawn. */
+	private fun showGameOverTitles() {
+		for (player in Bukkit.getOnlinePlayers()) {
+			val id = player.uniqueId
+			if (id in pendingElimPlace) continue
+			val place = finishPlaces[id] ?: continue
+			player.showTitle(RoundEnd.resultTitle(RoundEnd.EndTitle.GAME_OVER, place))
+		}
 	}
 
 	private fun playEliminationBurst(player: Player, seat: Location) {
@@ -410,14 +522,12 @@ class GameSession(
 		if (player.gameMode == GameMode.SPECTATOR) {
 			pendingDeathSeat.remove(player.uniqueId)
 			player.teleport(seat)
-			sounds.earlyElimination(player)
 			showEliminatedTitle(player)
 			return
 		}
 		if (player.gameMode == GameMode.CREATIVE) {
 			player.gameMode = GameMode.ADVENTURE
 		}
-		pendingElimSound.add(player.uniqueId)
 		if (!player.isDead && player.health > 0.0) {
 			player.health = 0.0
 		}
@@ -479,7 +589,7 @@ class GameSession(
 	}
 
 	private fun holdMatchHud() {
-		if (!running) return
+		if (!inMatchRules()) return
 		Bukkit.getOnlinePlayers().forEach { player ->
 			if (player.isDead || player.gameMode == GameMode.SPECTATOR) return@forEach
 			holdPlayerHud(player)
@@ -526,7 +636,7 @@ class GameSession(
 	)
 
 	private fun giveJumpBoost() {
-		if (!running) return
+		if (!inMatchRules()) return
 		val jump = PotionEffect(
 			PotionEffectType.JUMP_BOOST,
 			PotionEffect.INFINITE_DURATION,
@@ -610,6 +720,7 @@ class GameSession(
 			showClock(config.timedSeconds - elapsedSeconds)
 			sounds.onTimedSecond(elapsedSeconds, config.timedSeconds)
 		}
+		traps.onSecond(elapsedSeconds)
 		val newSpeed = config.speedAt(elapsedSeconds)
 		if (newSpeed != currentStepTicks) {
 			currentStepTicks = newSpeed
@@ -737,18 +848,21 @@ class GameSession(
 		intro?.cancel()
 		intro = null
 		opening = false
+		standby = false
+		traps.shutdown()
 		director.clear()
 		spawner.clearArena()
 		running = false
 		paused = false
 		stopSpawning = true
 		hideClock()
-		sounds.gameEnded(playWin = timeExpired && winners.isNotEmpty())
+		sounds.gameEnded(if (timeExpired) winners else emptyList())
 		if (timeExpired && winners.isNotEmpty()) {
-			winners.forEach { it.showTitle(RoundEnd.resultTitle(victory = true, place = 1)) }
+			winners.forEach { it.showTitle(RoundEnd.resultTitle(RoundEnd.EndTitle.VICTORY, 1)) }
 			broadcastScoring(winners)
 		}
 		broadcastGameOver(winners)
+		showGameOverTitles()
 		if (timeExpired && winners.isNotEmpty()) {
 			val winnerIds = winners.map { it.uniqueId }
 			val seconds = elapsedSeconds
@@ -769,7 +883,6 @@ class GameSession(
 		sidebar.refresh()
 		plugin.logger.info("Round over. Winners: ${winners.joinToString { it.name }}")
 		alive.clear()
-		pendingElimSound.clear()
 		clearMatchEffects()
 		restoreMatchMode()
 	}
@@ -804,7 +917,8 @@ class GameSession(
 		val live = if (running) alive.size else 1
 		val started = if (running) startPlayerCount else 3
 		val outlived = (started - live).coerceAtLeast(0)
-		player.showTitle(RoundEnd.resultTitle(victory = true, place = 1))
+		player.showTitle(RoundEnd.resultTitle(RoundEnd.EndTitle.VICTORY, 1))
+		sounds.playWin(listOf(player))
 		RoundEnd.tiedCard(player.name, seconds, survivedWalls, survivedTraps, outlived)
 			.forEach { player.sendMessage(it) }
 	}
@@ -821,7 +935,7 @@ class GameSession(
 	fun playEliminatedTest(player: Player) {
 		val seconds = if (running) elapsedSeconds else 11
 		val outlived = if (running) (startPlayerCount - alive.size - 1).coerceAtLeast(0) else 0
-		player.showTitle(RoundEnd.resultTitle(victory = false, place = 2))
+		player.showTitle(RoundEnd.resultTitle(RoundEnd.EndTitle.ELIMINATED, 2))
 		RoundEnd.eliminatedCard(
 			player.name,
 			place = 2,

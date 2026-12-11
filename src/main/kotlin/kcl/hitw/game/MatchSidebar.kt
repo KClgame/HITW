@@ -58,9 +58,11 @@ internal class MatchSidebar(
 		for (player in online) {
 			val place = snap.places[player.uniqueId]
 			val score = snap.scores[player.uniqueId] ?: 0
-			val target = maxOf(shared, personalMin(player.name, place, score)) + EXTRA_NAME_DOTS * VANILLA_DOT
+			val rank = plugin.hitwConfig.playerRank(player.uniqueId).glyph
+			val plus = plugin.hitwConfig.playerPlus(player.uniqueId)?.glyph
+			val target = maxOf(shared, personalMin(player.name, place, score, plus != null)) + EXTRA_NAME_DOTS * VANILLA_DOT
 			val board = boards.getOrPut(player.uniqueId) { create(player) }
-			apply(board, snap, player.name, place, score, now, target)
+			apply(board, snap, player.name, place, score, rank, plus, now, target)
 		}
 	}
 
@@ -86,6 +88,8 @@ internal class MatchSidebar(
 		name: String,
 		place: Int?,
 		score: Int,
+		rank: String,
+		plus: String?,
 		now: String,
 		target: Int,
 	) {
@@ -114,7 +118,7 @@ internal class MatchSidebar(
 			),
 			blank(target),
 			left(target, hud("PERSONAL SCORE:", SCORE_COLOR)),
-			personal(name, place, score, target),
+			personal(name, place, score, rank, plus, target),
 			blank(target),
 			centered(
 				boardWidth(target),
@@ -164,7 +168,7 @@ internal class MatchSidebar(
 		width(LEFT_SPACES) + target + RIGHT_HALVES,
 	)
 
-	private fun personal(name: String, place: Int?, score: Int, target: Int): Component {
+	private fun personal(name: String, place: Int?, score: Int, rankGlyph: String, plusGlyph: String?, target: Int): Component {
 		val scoreText = score.toString()
 		val rank = place?.let { RoundEnd.ordinal(it) }
 		val cluster = personalCluster(rank, scoreText)
@@ -172,11 +176,14 @@ internal class MatchSidebar(
 		val gap = (target - badges - ICON_GAPS - vanillaWidth(name) - cluster).coerceAtLeast(0)
 		var line = root()
 			.append(vanilla(LEFT_SPACES, WHITE))
-			.append(icon(RANK_ICON))
+			.append(icon(rankGlyph))
 			.append(shift(HALF_SPACE))
 			.append(icon(CROWN_ICON))
 			.append(shift(HALF_SPACE))
 			.append(vanilla(name, WHITE))
+		if (plusGlyph != null) {
+			line = line.append(shift(HALF_SPACE)).append(icon(plusGlyph))
+		}
 		val dots = gap / VANILLA_DOT
 		if (dots > 0) line = line.append(vanilla(".".repeat(dots), GRAY))
 		val rem = gap % VANILLA_DOT
@@ -188,9 +195,10 @@ internal class MatchSidebar(
 			.append(shift(RIGHT_HALVES))
 	}
 
-	private fun personalMin(name: String, place: Int?, score: Int): Int {
+	private fun personalMin(name: String, place: Int?, score: Int, hasPlus: Boolean): Int {
 		val rank = place?.let { RoundEnd.ordinal(it) }
-		return BADGE_HALVES * 2 + ICON_GAPS + vanillaWidth(name) + personalCluster(rank, score.toString())
+		val plus = if (hasPlus) HALF_SPACE + BADGE_HALVES else 0
+		return BADGE_HALVES * 2 + ICON_GAPS + vanillaWidth(name) + plus + personalCluster(rank, score.toString())
 	}
 
 	private fun personalCluster(rank: String?, scoreText: String): Int =
@@ -280,13 +288,12 @@ internal class MatchSidebar(
 		const val ICON_GAPS = HALF_SPACE * 2
 		/** Gray dots after the player name, added on top of the run that fills the row. */
 		const val EXTRA_NAME_DOTS = 10
-		/** `mcc:icon` U+E2FD `score_point.png`: (14 occupied columns + 1) × 0.5 = 7.5px. */
+		/** `mcc:icon` U+E300 `score_point.png`: (14 occupied columns + 1) × 0.5 = 7.5px. */
 		const val ICON_HALVES = 15
-		const val SCORE_POINT = "\uE2FD"
-		/** `ranks_short/rank_4.png` and `crown/8.png`: 16×16 drawn at height 8, advance 8.5px. */
+		const val SCORE_POINT = "\uE300"
+		/** Privilege badge and `crown/8.png` (U+E089): 16×16 at height 8, advance 8.5px. */
 		const val BADGE_HALVES = 17
-		const val RANK_ICON = "\uE2F7"
-		const val CROWN_ICON = "\uE086"
+		const val CROWN_ICON = "\uE089"
 
 		val HUD: Key = Key.key("mcc", "hud")
 		val VANILLA: Key = Key.key("minecraft", "default")

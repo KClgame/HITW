@@ -1,12 +1,15 @@
 package kcl.hitw.config
 
 import kcl.hitw.HITWplugin
+import kcl.hitw.game.PlayerPlus
+import kcl.hitw.game.PlayerRank
 import kcl.hitw.wall.WallDifficulty
 import org.bukkit.Bukkit
 import org.bukkit.Location
 import org.bukkit.World
 import org.bukkit.configuration.ConfigurationSection
 import org.bukkit.configuration.file.FileConfiguration
+import java.util.UUID
 
 class HitwConfig(private val plugin: HITWplugin) {
 	var worldName: String = "world"
@@ -82,6 +85,36 @@ class HitwConfig(private val plugin: HITWplugin) {
 	/** Per-map post-death teleports. 3D offsets from origin; used in add order. */
 	var mapDeathSpawns: MutableMap<String, MutableList<MapSpawn>> = HashMap()
 
+	/** Privilege badges. Missing players use [PlayerRank.CONTESTANT]. */
+	private val playerRanks: MutableMap<UUID, PlayerRank> = HashMap()
+	private val playerPluses: MutableMap<UUID, PlayerPlus> = HashMap()
+
+	fun playerRank(id: UUID): PlayerRank = playerRanks[id] ?: PlayerRank.CONTESTANT
+
+	fun playerPlus(id: UUID): PlayerPlus? = playerPluses[id]
+
+	fun savePlayerPlus(id: UUID, plus: PlayerPlus?) {
+		if (plus == null) {
+			playerPluses.remove(id)
+			plugin.config.set("player-pluses.$id", null)
+		} else {
+			playerPluses[id] = plus
+			plugin.config.set("player-pluses.$id", plus.id)
+		}
+		plugin.saveConfig()
+	}
+
+	fun savePlayerRank(id: UUID, rank: PlayerRank) {
+		if (rank == PlayerRank.CONTESTANT) {
+			playerRanks.remove(id)
+			plugin.config.set("player-ranks.$id", null)
+		} else {
+			playerRanks[id] = rank
+			plugin.config.set("player-ranks.$id", rank.id)
+		}
+		plugin.saveConfig()
+	}
+
 	fun reload() {
 		plugin.saveDefaultConfig()
 		plugin.reloadConfig()
@@ -140,6 +173,37 @@ class HitwConfig(private val plugin: HITWplugin) {
 			shrinkSizes = sizes
 		}
 		loadMapDeathSpawns(cfg)
+		loadPlayerRanks(cfg)
+	}
+
+	private fun loadPlayerRanks(cfg: FileConfiguration) {
+		playerRanks.clear()
+		playerPluses.clear()
+		var movedPlus = false
+		val section = cfg.getConfigurationSection("player-ranks")
+		if (section != null) {
+			for (key in section.getKeys(false)) {
+				val id = runCatching { UUID.fromString(key) }.getOrNull() ?: continue
+				val raw = section.getString(key) ?: continue
+				val plus = PlayerPlus.parse(raw)
+				if (plus != null) {
+					playerPluses[id] = plus
+					cfg.set("player-ranks.$key", null)
+					cfg.set("player-pluses.$key", plus.id)
+					movedPlus = true
+					continue
+				}
+				val rank = PlayerRank.parse(raw) ?: continue
+				playerRanks[id] = rank
+			}
+		}
+		if (movedPlus) plugin.saveConfig()
+		val pluses = cfg.getConfigurationSection("player-pluses") ?: return
+		for (key in pluses.getKeys(false)) {
+			val id = runCatching { UUID.fromString(key) }.getOrNull() ?: continue
+			val plus = PlayerPlus.parse(pluses.getString(key) ?: continue) ?: continue
+			playerPluses[id] = plus
+		}
 	}
 
 	fun profileIds(): Set<String> {

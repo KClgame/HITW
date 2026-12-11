@@ -17,11 +17,16 @@ object RoundEnd {
 	private val AQUA = TextColor.color(0x55FFFF)
 	private val LIME = TextColor.color(0x55FF55)
 	private val GRAY = TextColor.color(0xAAAAAA)
+	/** Death chat, except the player name and the +score digits. */
+	private val DEATH_GRAY = TextColor.color(0xA8B0B0)
 	private val RED = TextColor.color(0xFF5555)
 	private val WHITE = NamedTextColor.WHITE
+	private val ELIMINATED_RED = TextColor.color(0xFC5454)
+	private val VICTORY_GREEN = TextColor.color(0x4AE258)
+	private val SURVIVOR = TextColor.color(0x61E8EA)
 
-	/** MCCI `mcc:icon` breakdown.png (`U+E01E`). */
-	private const val ARROW = "\uE01E"
+	/** MCCI261211 `mcc:icon` breakdown.png (`U+E01F`). U+E01E is padding, not the arrow. */
+	private const val ARROW = "\uE01F"
 	/**
 	 * MCCI `minecraft:padding` (invisible): U+E00B +20px, U+E002 +2px, U+E01E -6px = 16px indent.
 	 */
@@ -107,21 +112,74 @@ object RoundEnd {
 			.append(text(", you survived the walls!", LIME))
 	) + recapStats(finishedSeconds, dodged, traps, outlived)
 
+	enum class EndTitle { ELIMINATED, GAME_OVER, VICTORY }
+
 	/**
-	 * Eliminated is shown after that player has respawned. Victory is shown when the clock ties.
-	 * Death uses the elimination-card red. A timed survive uses the tie-card lime.
-	 * Subtitle is the place in white, then survivor! in the Game Over aqua.
+	 * Shown for 5s with no fade. Eliminated and Game over use #FC5454.
+	 * Victory uses #4AE258. The place is white; survivor! is #61E8EA.
 	 */
-	fun resultTitle(victory: Boolean, place: Int): Title {
-		val heading = if (victory) "Victory!" else "Eliminated"
-		val color = if (victory) LIME else RED
+	fun resultTitle(kind: EndTitle, place: Int): Title {
+		val (heading, color) = when (kind) {
+			EndTitle.ELIMINATED -> "Eliminated" to ELIMINATED_RED
+			EndTitle.GAME_OVER -> "Game over!" to ELIMINATED_RED
+			EndTitle.VICTORY -> "Victory!" to VICTORY_GREEN
+		}
 		val title = text(heading, color)
 			.decorate(TextDecoration.BOLD)
 			.shadowColor(defaultShadow(color))
 		val subtitle = text(ordinal(place), WHITE)
+			.shadowColor(defaultShadow(WHITE))
 			.append(gap())
-			.append(text("survivor!", AQUA))
+			.append(text("survivor!", SURVIVOR).shadowColor(defaultShadow(SURVIVOR)))
 		return Title.title(title, subtitle, RESULT_TIMES)
+	}
+
+	/** Points everyone except the dead player earns from that death. */
+	const val DEATH_SCORE: Int = 40
+
+	/**
+	 * Privilege badge, crown, and name. One piece so the death line can move it later.
+	 * [nameColor] stays white until a config supplies another color.
+	 */
+	fun playerTag(
+		name: String,
+		rank: PlayerRank,
+		plus: PlayerPlus? = null,
+		nameColor: TextColor = WHITE,
+		iconColor: TextColor = WHITE,
+	): Component {
+		var tag = HitwIcons.glyph(rank.glyph, iconColor)
+			.append(gap())
+			.append(HitwIcons.glyph(HitwIcons.CROWN, iconColor))
+			.append(gap())
+			.append(text(name, nameColor))
+		if (plus != null) {
+			tag = tag.append(gap()).append(HitwIcons.glyph(plus.glyph, iconColor))
+		}
+		return tag
+	}
+
+	/** `[skull] <player> is at an all slime low.` plus `[+40 score]` when [showScore] is set. */
+	fun deathLine(
+		name: String,
+		rank: PlayerRank,
+		plus: PlayerPlus? = null,
+		nameColor: TextColor = WHITE,
+		showScore: Boolean = true,
+	): Component {
+		var line = text("[", DEATH_GRAY)
+			.append(HitwIcons.glyph(HitwIcons.SKULL, DEATH_GRAY))
+			.append(text("] ", DEATH_GRAY))
+			.append(playerTag(name, rank, plus, nameColor, DEATH_GRAY))
+			.append(text(" is at an all slime low.", DEATH_GRAY))
+		if (showScore) {
+			line = line
+				.append(text("[", DEATH_GRAY))
+				.append(text("+$DEATH_SCORE", WHITE))
+				.append(HitwIcons.glyph(HitwIcons.POINTS, DEATH_GRAY))
+				.append(text("]", DEATH_GRAY))
+		}
+		return line
 	}
 
 	/** Death before the timed clock runs out. Place is 1st/2nd/3rd… */
@@ -182,7 +240,7 @@ object RoundEnd {
 
 	private val RESULT_TIMES: Title.Times = Title.Times.times(
 		Duration.ZERO,
-		Duration.ofSeconds(4),
+		Duration.ofSeconds(5),
 		Duration.ZERO
 	)
 }

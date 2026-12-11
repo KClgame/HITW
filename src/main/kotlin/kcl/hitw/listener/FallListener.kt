@@ -9,8 +9,8 @@ import org.bukkit.event.EventPriority
 import org.bukkit.event.Listener
 import org.bukkit.event.block.Action
 import org.bukkit.event.block.BlockBreakEvent
+import org.bukkit.event.block.BlockDropItemEvent
 import org.bukkit.event.block.BlockPlaceEvent
-import org.bukkit.SoundCategory
 import org.bukkit.entity.Player
 import org.bukkit.entity.Projectile
 import org.bukkit.event.entity.EntityChangeBlockEvent
@@ -40,7 +40,8 @@ class FallListener(private val plugin: HITWplugin) : Listener {
 		Material.PISTON_HEAD,
 		Material.MOVING_PISTON,
 		Material.BLACKSTONE_WALL,
-		Material.STONE_BUTTON
+		Material.STONE_BUTTON,
+		Material.STRING,
 	)
 
 	@EventHandler
@@ -49,7 +50,7 @@ class FallListener(private val plugin: HITWplugin) : Listener {
 		val floorY = plugin.hitwConfig.originY
 		val fall = plugin.hitwConfig.deathFallBlocks
 		val below = event.to.y < floorY - fall
-		if (!session.running) {
+		if (!session.inMatchRules()) {
 			if (below && session.inPreStartPit(event.to)) {
 				session.rescueToSeat(event.player)
 			}
@@ -58,7 +59,7 @@ class FallListener(private val plugin: HITWplugin) : Listener {
 		event.player.fallDistance = 0f
 		if (session.paused) return
 		if (below) {
-			if (session.opening) session.rescueToSeat(event.player) else session.eliminate(event.player)
+			if (session.opening || session.standby) session.rescueToSeat(event.player) else session.eliminate(event.player)
 		}
 	}
 
@@ -99,27 +100,29 @@ class FallListener(private val plugin: HITWplugin) : Listener {
 
 	@EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
 	fun onBreak(event: BlockBreakEvent) {
-		if (plugin.session.running) event.isCancelled = true
+		if (plugin.session.inMatchRules()) event.isCancelled = true
 	}
 
 	@EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
 	fun onPlace(event: BlockPlaceEvent) {
-		if (plugin.session.running) event.isCancelled = true
+		if (plugin.session.inMatchRules()) event.isCancelled = true
 	}
 
 	@EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
 	fun onBucketEmpty(event: PlayerBucketEmptyEvent) {
-		if (plugin.session.running) event.isCancelled = true
+		if (plugin.session.inMatchRules()) event.isCancelled = true
 	}
 
 	@EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
 	fun onBucketFill(event: PlayerBucketFillEvent) {
-		if (plugin.session.running) event.isCancelled = true
+		if (plugin.session.inMatchRules()) event.isCancelled = true
 	}
 
 	@EventHandler(priority = EventPriority.HIGHEST)
 	fun onInteract(event: PlayerInteractEvent) {
-		if (!plugin.session.running) return
+		if (!plugin.session.inMatchRules()) return
+		if (plugin.session.traps.tryPlaceCobweb(event)) return
+		if (plugin.session.traps.holdsTrapItem(event.player)) return
 		if (event.action == Action.LEFT_CLICK_BLOCK || event.action == Action.RIGHT_CLICK_BLOCK) {
 			event.isCancelled = true
 		}
@@ -127,12 +130,14 @@ class FallListener(private val plugin: HITWplugin) : Listener {
 
 	@EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
 	fun onTrample(event: EntityChangeBlockEvent) {
-		if (plugin.session.running) event.isCancelled = true
+		if (!plugin.session.inMatchRules()) return
+		if (plugin.session.traps.handleSandChange(event)) return
+		event.isCancelled = true
 	}
 
 	@EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
 	fun onFood(event: FoodLevelChangeEvent) {
-		if (!plugin.session.running) return
+		if (!plugin.session.inMatchRules()) return
 		val player = event.entity as? Player ?: return
 		if (event.foodLevel < player.foodLevel) event.isCancelled = true
 	}
@@ -144,34 +149,31 @@ class FallListener(private val plugin: HITWplugin) : Listener {
 			event.isCancelled = true
 			return
 		}
-		if (event.isCancelled || !plugin.session.running) return
+		if (plugin.session.traps.isBlastOffHit(event)) {
+			event.isCancelled = false
+			event.damage = 0.0
+			return
+		}
+		if (event.isCancelled || !plugin.session.inMatchRules()) return
 		if (event.cause == DamageCause.FALL || event.cause == DamageCause.FLY_INTO_WALL) return
-		if (event.cause !in HIT_CAUSES) {
+		val marked = plugin.session.traps.markedHit(event)
+		if (event.cause !in HIT_CAUSES && !marked) {
 			event.isCancelled = true
 			return
 		}
-		event.isCancelled = true
-		if (player.isDead) return
 		val attacker = playerAttacker(event)
-		if (attacker != null && attacker != player && !OnePunchGlove.owns(plugin, attacker)) return
-		if (player.noDamageTicks > player.maximumNoDamageTicks / 2) return
-		val from = hitSource(event)
-		if (from != null && from != player) {
-			val dx = from.location.x - player.location.x
-			val dz = from.location.z - player.location.z
-			if (dx * dx + dz * dz > 1.0e-4) {
-				val strength = if (event.cause == DamageCause.ENTITY_EXPLOSION || event.cause == DamageCause.BLOCK_EXPLOSION) 0.8 else 0.4
-				player.knockback(strength, dx, dz)
-				player.playHurtAnimation(Math.toDegrees(kotlin.math.atan2(-dx, dz)).toFloat())
-			} else {
-				player.playHurtAnimation(player.location.yaw)
-			}
-		} else {
-			player.playHurtAnimation(player.location.yaw)
+		if (attacker != null && attacker != player && !plugin.session.traps.playerMayHit(attacker) && !marked) {
+			event.isCancelled = true
+			return
 		}
-		player.noDamageTicks = player.maximumNoDamageTicks.coerceAtLeast(10)
-		val hurt = player.hurtSound ?: org.bukkit.Sound.ENTITY_PLAYER_HURT
-		player.world.playSound(player.location, hurt, SoundCategory.PLAYERS, 1.0f, 1.0f)
+		// Leave knockback, the hurt animation, the sound, and i-frames on the vanilla hit.
+		// Zeroing the amount keeps health where it is. Cancelling the event would drop the knockback.
+		event.damage = 0.0
+		if (attacker != null && attacker != player &&
+			(event.cause == DamageCause.ENTITY_ATTACK || event.cause == DamageCause.ENTITY_SWEEP_ATTACK)
+		) {
+			plugin.session.traps.afterMelee(attacker, player)
+		}
 	}
 
 	private fun playerAttacker(event: EntityDamageEvent): Player? {
@@ -182,17 +184,11 @@ class FallListener(private val plugin: HITWplugin) : Listener {
 		return null
 	}
 
-	private fun hitSource(event: EntityDamageEvent): org.bukkit.entity.Entity? {
-		val byEntity = event as? EntityDamageByEntityEvent ?: return null
-		val damager = byEntity.damager
-		return if (damager is Projectile) (damager.shooter as? org.bukkit.entity.Entity) ?: damager else damager
-	}
-
 	@EventHandler(priority = EventPriority.LOWEST)
 	fun onFallLand(event: EntityDamageEvent) {
 		val session = plugin.session
 		if (event.cause != DamageCause.FALL && event.cause != DamageCause.FLY_INTO_WALL) return
-		if (session.running) {
+		if (session.inMatchRules()) {
 			event.isCancelled = true
 			(event.entity as? Player)?.fallDistance = 0f
 			return
@@ -214,6 +210,12 @@ class FallListener(private val plugin: HITWplugin) : Listener {
 			DamageCause.THORNS,
 			DamageCause.SONIC_BOOM,
 		)
+	}
+
+	@EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+	fun onBlockDrops(event: BlockDropItemEvent) {
+		if (!plugin.session.running) return
+		if (event.blockState.type == Material.COBWEB) event.isCancelled = true
 	}
 
 	@EventHandler

@@ -39,6 +39,14 @@ chance:
 # Blocks below the platform y before a player is eliminated. /hitw fall [n]
 death-fall-blocks: 5
 
+# Privilege badge from ranks_short. Omitted players use contestant.
+# Set with /hitw rank <player> <basic|contestant|rank_1|rank_2|rank_3|rank_4|vip|mod|noxcrew>
+# Plus is separate and draws after the name: /hitw plus <player> <plus_1|plus_2|plus_3|clear>
+# player-ranks:
+#   <uuid>: rank_1
+# player-pluses:
+#   <uuid>: plus_1
+
 # Players are scattered on random open platform blocks. No fixed spawn list.
 maps:
   classic:

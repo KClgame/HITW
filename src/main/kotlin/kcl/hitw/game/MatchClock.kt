@@ -8,19 +8,19 @@ import net.kyori.adventure.text.format.NamedTextColor
  * MCC Island countdown drawn in the boss-bar title.
  *
  * The pack's white boss-bar sprite is fully transparent. The gray plate is
- * `mcc:boss_bar` U+E43F (`background/35.png`): a 128×26 image drawn at height
- * 13. Minecraft's advance is the opaque columns plus one, times 13/26: 36px.
- * The gray ink itself is 35px. Digits are Pinch at size 7 (`mcc:hud_offset_3`),
- * centered on that ink.
+ * `mcc:boss_bar` U+E446 (`background/35.png`): a 128×26 image drawn at height
+ * 13. Opaque columns are x 0..69. The client advance is
+ * (int)(0.5 + 70 * 13/26) + 1 = 36px. The gray ink itself is 35px.
+ * Digits are Pinch at size 7 (`mcc:hud_offset_3`), centered on that ink.
  */
 object MatchClock {
 	private val plateFont = Key.key("mcc", "boss_bar")
 	private val digitFont = Key.key("mcc", "hud_offset_3")
 	private val paddingFont = Key.key("minecraft", "padding")
 
-	private const val plate = "\uE43F"
+	private const val plate = "\uE446"
 
-	/** Rendered advance of U+E43F, in half-pixels. (71 opaque columns + 1) × 0.5 = 36px. */
+	/** Rendered advance of U+E446, in half-pixels. 36px. */
 	private const val plateHalves = 72
 
 	/** Solid gray ink, in half-pixels. Source x 0..69 at ½ scale = 35px. */

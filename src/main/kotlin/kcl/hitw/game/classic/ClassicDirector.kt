@@ -79,9 +79,8 @@ class ClassicDirector(
 			}
 		}
 		due.forEach { it.run() }
-		val iterator = tracked.iterator()
-		while (iterator.hasNext()) {
-			val wall = iterator.next()
+		// Follow-ups and the next wave are added to tracked while a wall steps.
+		for (wall in tracked.toList()) {
 			if (wall.dead) continue
 			when (wall.instance.tick()) {
 				WallInstance.Result.ALIVE -> {}

@@ -4,19 +4,24 @@ import net.kyori.adventure.key.Key
 import net.kyori.adventure.sound.Sound
 import net.kyori.adventure.sound.SoundStop
 import org.bukkit.Bukkit
+import org.bukkit.SoundCategory
 import org.bukkit.entity.Player
 import org.bukkit.plugin.java.JavaPlugin
 import org.bukkit.scheduler.BukkitTask
 
 /**
- * MCC Island HITW cues. Event IDs match `mcc/sounds.json`.
+ * MCC Island HITW cues. Event IDs match `mcc/sounds.json` in MCCI261211.
  * Overtime intro is 3.000s then the 24.000s loop until the match ends.
  *
- * Win sting and game-end bed are different [Sound.Source]s so they mix
- * instead of replacing each other (never use MUSIC; that slot is exclusive).
+ * [WIN] is the stereo file `music.global.game_win.ogg`. The server sound
+ * packet is always positional, so the sting is played at each winner's eyes
+ * on [SoundCategory.UI] (that slider stays up; VOICE is often muted, and
+ * MUSIC replaces whatever is already in the music slot). It starts one tick
+ * after the overtime loop is stopped. The end bed stays on RECORDS for everyone.
  */
 class MatchSounds(private val plugin: JavaPlugin) {
 	private var overtimeTask: BukkitTask? = null
+	private var winTask: BukkitTask? = null
 	private var overtimeStarted: Boolean = false
 	private var looping: Boolean = false
 
@@ -32,20 +37,36 @@ class MatchSounds(private val plugin: JavaPlugin) {
 
 	fun objectiveEliminated(player: Player) {
 		player.playSound(Sound.sound(Key.key(OBJECTIVE_ELIM), Sound.Source.PLAYER, 1.0f, 1.0f))
-		player.playSound(Sound.sound(Key.key(TEAM_ELIM), Sound.Source.PLAYER, 1.0f, 1.0f))
 	}
 
-	fun earlyElimination(player: Player) {
-		player.playSound(Sound.sound(Key.key(EARLY_ELIM), Sound.Source.PLAYER, 1.0f, 1.0f))
+	/** Plays with the post-respawn Eliminated / Game over title. */
+	fun smallSuccess(player: Player) {
+		player.playSound(Sound.sound(Key.key(SMALL_SUCCESS), Sound.Source.PLAYER, 1.0f, 1.0f))
 	}
 
-	/** Always the end bed; win sting stacks on top for a timed survive/tie. */
-	fun gameEnded(playWin: Boolean) {
+	/** End bed for everyone. [winners] hear [WIN] one tick later. */
+	fun gameEnded(winners: Collection<Player> = emptyList()) {
 		stopOvertime()
 		play(END, Sound.Source.RECORD)
-		if (playWin) {
-			play(WIN, Sound.Source.VOICE)
+		playWin(winners)
+	}
+
+	/** Victory sting only. Does not stop overtime or start the end bed. */
+	fun playWin(winners: Collection<Player>) {
+		winTask?.cancel()
+		val ids = winners.map { it.uniqueId }
+		if (ids.isEmpty()) {
+			winTask = null
+			return
 		}
+		winTask = plugin.server.scheduler.runTaskLater(plugin, Runnable {
+			winTask = null
+			for (id in ids) {
+				val player = Bukkit.getPlayer(id) ?: continue
+				if (!player.isOnline) continue
+				player.playSound(player.eyeLocation, WIN, SoundCategory.UI, 1.0f, 1.0f)
+			}
+		}, 1L)
 	}
 
 	/** Call each play-second with time already incremented. Timed mode only. */
@@ -81,6 +102,8 @@ class MatchSounds(private val plugin: JavaPlugin) {
 	}
 
 	fun cancel() {
+		winTask?.cancel()
+		winTask = null
 		stopOvertime()
 		stop(WIN)
 		stop(END)
@@ -120,9 +143,8 @@ class MatchSounds(private val plugin: JavaPlugin) {
 		const val DIFFICULTY = "mcc:games.global.difficulty_increase"
 		const val TICK = "mcc:games.global.timer.tick.normal"
 		const val ROUND_END = "mcc:games.global.timer.round_end"
-		const val EARLY_ELIM = "mcc:games.global.early_elimination"
 		const val OBJECTIVE_ELIM = "mcc:games.global.objective.eliminated"
-		const val TEAM_ELIM = "mcc:games.global.objective.team_eliminated"
+		const val SMALL_SUCCESS = "mcc:music.global.game_small_success"
 		const val WIN = "mcc:music.global.game_win"
 		const val END = "mcc:music.global.gameendmusic"
 		const val OVERTIME_INTRO = "mcc:music.global.overtime_intro_music"

@@ -40,7 +40,9 @@ tasks {
 
     runServer {
         minecraftVersion(libs.versions.minecraft.get())
-        jvmArgs("-Xms2G", "-Xmx2G")
+        // JLine on a Windows Gradle console corrupts the shared console and the
+        // daemon JVM exits with no Java stack. A plain console stays up.
+        jvmArgs("-Xms2G", "-Xmx2G", "-Dterminal.jline=false", "-Dterminal.ansi=false")
         // Only the shaded jar. A copy in run/plugins plus pluginJars.from made Paper
         // load two Hitw jars ("Ambiguous plugin name") and overwrites while running
         // then ClassNotFound Opening/ShapeBlocks.

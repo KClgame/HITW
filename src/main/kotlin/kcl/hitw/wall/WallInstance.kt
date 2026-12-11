@@ -333,6 +333,7 @@ class WallInstance(
 	 */
 	private fun startFirstPush() {
 		val world = origin.world ?: return
+		dropSandAhead()
 		restoreFlushWalls()
 		for (piston in pistons) {
 			val cell = world.getBlockAt(behind(piston))
@@ -376,6 +377,7 @@ class WallInstance(
 
 	private fun pressButtons() {
 		val world = origin.world ?: return
+		dropSandAhead()
 		for (piston in pistons) {
 			val cell = world.getBlockAt(behind(piston))
 			if (!isOpenChargeCell(cell.type)) {
@@ -383,6 +385,62 @@ class WallInstance(
 			}
 			placePressedButton(cell)
 		}
+	}
+
+	/**
+	 * The instant before the pistons are powered. The front face's lowest row
+	 * (partial blocks included) drops the sand one step ahead, one block above
+	 * the platform. A bottom slime also drops the sand on its left, right, and
+	 * directly behind it. A slime one block higher also drops the sand under it.
+	 */
+	private fun dropSandAhead() {
+		val world = origin.world ?: return
+		val clear = clearSandAt ?: return
+		val sandY = floorY + 1
+		val dx = direction.travel.blockX
+		val dz = direction.travel.blockZ
+		val (bottom, second) = frontSandRows(world)
+		for (block in bottom) {
+			clear(world, block.x + dx, sandY, block.z + dz)
+			if (block.type == Material.SLIME_BLOCK) {
+				clearSandSides(clear, world, block.x, sandY, block.z)
+				clear(world, block.x - dx, sandY, block.z - dz)
+			}
+		}
+		for (block in second) {
+			if (block.type != Material.SLIME_BLOCK) continue
+			clear(world, block.x, block.y - 1, block.z)
+			clearSandSides(clear, world, block.x, sandY, block.z)
+		}
+	}
+
+	private fun clearSandSides(
+		clear: (World, Int, Int, Int) -> Unit,
+		world: World,
+		x: Int,
+		y: Int,
+		z: Int,
+	) {
+		for (side in direction.sides()) {
+			clear(world, x + side.travel.blockX, y, z + side.travel.blockZ)
+		}
+	}
+
+	/** Leading face: lowest occupied row, and the row one block above it. */
+	private fun frontSandRows(world: World): Pair<List<Block>, List<Block>> {
+		var lowest = Int.MAX_VALUE
+		val blocks = ArrayList<Block>()
+		for (y in 0 until sizeY) {
+			for (x in 0 until sizeX) {
+				val (rx, rz) = rotate(x, 0)
+				val block = world.getBlockAt(origin.blockX + rx, origin.blockY + y, origin.blockZ + rz)
+				if (block.type.isAir) continue
+				blocks.add(block)
+				if (block.y < lowest) lowest = block.y
+			}
+		}
+		if (blocks.isEmpty()) return emptyList<Block>() to emptyList()
+		return blocks.filter { it.y == lowest } to blocks.filter { it.y == lowest + 1 }
 	}
 
 	private fun isOpenChargeCell(type: Material): Boolean = when (type) {
@@ -430,6 +488,9 @@ class WallInstance(
 	enum class Result { ALIVE, STEPPED, DESTROYED }
 
 	companion object {
+		/** Set by the trap controller. Clears one sand cell before a wall is powered. */
+		var clearSandAt: ((World, Int, Int, Int) -> Unit)? = null
+
 		/** BUTTON tick + WAIT tick; the rest of [cruiseTicks] is piston-extend wait. */
 		const val PHASE_OVERHEAD: Int = 2
 		/** Rush full-step period until the near edge. */

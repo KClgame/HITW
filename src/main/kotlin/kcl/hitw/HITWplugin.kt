@@ -5,6 +5,7 @@ import kcl.hitw.config.HitwConfig
 import kcl.hitw.game.GameSession
 import kcl.hitw.listener.FallListener
 import kcl.hitw.listener.ShapeLockListener
+import kcl.hitw.trap.TrapListener
 import kcl.hitw.pack.ChatPack
 import kcl.hitw.pack.HardcoreHearts
 import kcl.hitw.wall.StructureLibrary
@@ -34,6 +35,7 @@ class HITWplugin : JavaPlugin() {
 		getCommand("hitw")?.tabCompleter = command
 
 		server.pluginManager.registerEvents(FallListener(this), this)
+		server.pluginManager.registerEvents(TrapListener(this), this)
 		server.pluginManager.registerEvents(HardcoreHearts(), this)
 		server.pluginManager.registerEvents(ShapeLockListener(this), this)
 		val pack = ChatPack.export(this)

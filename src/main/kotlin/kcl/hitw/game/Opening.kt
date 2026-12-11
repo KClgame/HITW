@@ -33,9 +33,7 @@ class Opening(
 		// Soundlog vs gameentry: 10 at 7.133s, then ~1.000s each, GO at 17.203s.
 		COUNTDOWN.forEach { (ticks, n) ->
 			at(ticks) {
-				if (n == 10) {
-					play("mcc:music.global.gameintro", SoundCategory.VOICE, 1.0f)
-				}
+				if (n == 10) playIntro()
 				showCountdown(n)
 				playTick(normal = true)
 				if (n in 1..3) {
@@ -55,6 +53,7 @@ class Opening(
 		tasks.forEach { it.cancel() }
 		tasks.clear()
 		clearTitles()
+		Bukkit.getOnlinePlayers().forEach { it.stopSound(INTRO, SoundCategory.UI) }
 	}
 
 	private fun at(ticks: Long, action: () -> Unit) {
@@ -64,6 +63,13 @@ class Opening(
 	private fun play(id: String, category: SoundCategory, volume: Float) {
 		Bukkit.getOnlinePlayers().forEach { player ->
 			player.playSound(player.location, id, category, volume, 1.0f)
+		}
+	}
+
+	/** Stereo intro bed. UI at the eyes, same reason as the win sting. */
+	private fun playIntro() {
+		Bukkit.getOnlinePlayers().forEach { player ->
+			player.playSound(player.eyeLocation, INTRO, SoundCategory.UI, 1.0f, 1.0f)
 		}
 	}
 
@@ -122,5 +128,6 @@ class Opening(
 			323L to 1,
 		)
 		private const val GO_TICK = 344L
+		private const val INTRO = "mcc:music.global.gameintro"
 	}
 }

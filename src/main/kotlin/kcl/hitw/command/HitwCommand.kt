@@ -1,7 +1,16 @@
 package kcl.hitw.command
 
 import kcl.hitw.HITWplugin
+import kcl.hitw.game.PlayerPlus
+import kcl.hitw.game.PlayerRank
 import kcl.hitw.item.OnePunchGlove
+import kcl.hitw.trap.TrapId
+import kcl.hitw.trap.giveKitBow
+import kcl.hitw.trap.giveKitPotato
+import kcl.hitw.trap.spawnEntryShot
+import kcl.hitw.trap.spawnKitFireball
+import kcl.hitw.trap.TrapItems
+import kcl.hitw.trap.spawnMatrixShot
 import org.bukkit.Bukkit
 import org.bukkit.command.Command
 import org.bukkit.command.CommandExecutor
@@ -17,7 +26,7 @@ class HitwCommand(private val plugin: HITWplugin) : CommandExecutor, TabComplete
 		}
 		when (args.firstOrNull()?.lowercase()) {
 			null, "help" -> sender.sendMessage(
-				"/hitw map <name> | maps | profile [name] | setorigin [x y z] | death [add|list|remove|clear] | fall [blocks] | glove [player] | start [infinite|timed] | stop | pause | resume | reload | status | clear | test [id]"
+				"/hitw map <name> | maps | profile [name] | setorigin [x y z] | death [add|list|remove|clear] | fall [blocks] | glove [player] | rank <player> <privilege> | plus <player> <plus_1|plus_2|plus_3|clear> | start [infinite|timed] | stop | pause | resume | reload | status | clear | trap | kit | matrix | blast | tune [key] [value] | test [id]"
 			)
 			"setorigin" -> setOrigin(sender, args)
 			"maps" -> listMaps(sender)
@@ -49,11 +58,72 @@ class HitwCommand(private val plugin: HITWplugin) : CommandExecutor, TabComplete
 			"status" -> sender.sendMessage(plugin.session.statusLine())
 			"fall" -> setFall(sender, args.getOrNull(1))
 			"glove" -> giveGlove(sender, args.getOrNull(1))
+			"rank" -> setRank(sender, args)
+			"plus" -> setPlus(sender, args)
 			"death" -> handleDeath(sender, args)
+			"trap" -> handleTrap(sender, args)
+			"kit" -> giveKit(sender, args.getOrNull(1))
+			"matrix" -> shootMatrix(sender)
+			"blast" -> giveBlast(sender)
+			"tune" -> tune(sender, args.getOrNull(1), args.getOrNull(2))
 			"test" -> runTest(sender, args.getOrNull(1))
 			else -> sender.sendMessage("Unknown subcommand.")
 		}
 		return true
+	}
+
+	private fun setRank(sender: CommandSender, args: Array<out String>) {
+		val name = args.getOrNull(1)
+		if (name.isNullOrBlank()) {
+			sender.sendMessage("Usage: /hitw rank <player> <${PlayerRank.entries.joinToString("|") { it.id }}>")
+			return
+		}
+		val online = Bukkit.getPlayerExact(name)
+		val id = online?.uniqueId ?: Bukkit.getOfflinePlayer(name).uniqueId
+		val raw = args.getOrNull(2)
+		if (raw.isNullOrBlank()) {
+			sender.sendMessage("$name privilege: ${plugin.hitwConfig.playerRank(id).id}")
+			return
+		}
+		val rank = PlayerRank.parse(raw)
+		if (rank == null) {
+			if (PlayerPlus.parse(raw) != null) {
+				sender.sendMessage("Plus badges use /hitw plus <player> <plus_1|plus_2|plus_3>.")
+			} else {
+				sender.sendMessage("Unknown privilege '$raw'.")
+			}
+			return
+		}
+		plugin.hitwConfig.savePlayerRank(id, rank)
+		sender.sendMessage("$name privilege set to ${rank.id}.")
+	}
+
+	private fun setPlus(sender: CommandSender, args: Array<out String>) {
+		val name = args.getOrNull(1)
+		if (name.isNullOrBlank()) {
+			sender.sendMessage("Usage: /hitw plus <player> <plus_1|plus_2|plus_3|clear>")
+			return
+		}
+		val online = Bukkit.getPlayerExact(name)
+		val id = online?.uniqueId ?: Bukkit.getOfflinePlayer(name).uniqueId
+		val raw = args.getOrNull(2)
+		if (raw.isNullOrBlank()) {
+			val current = plugin.hitwConfig.playerPlus(id)?.id ?: "none"
+			sender.sendMessage("$name plus: $current")
+			return
+		}
+		if (raw.equals("clear", true) || raw.equals("none", true)) {
+			plugin.hitwConfig.savePlayerPlus(id, null)
+			sender.sendMessage("$name plus cleared.")
+			return
+		}
+		val plus = PlayerPlus.parse(raw)
+		if (plus == null) {
+			sender.sendMessage("Unknown plus '$raw'.")
+			return
+		}
+		plugin.hitwConfig.savePlayerPlus(id, plus)
+		sender.sendMessage("$name plus set to ${plus.id}.")
 	}
 
 	private fun giveGlove(sender: CommandSender, name: String?) {
@@ -160,7 +230,7 @@ class HitwCommand(private val plugin: HITWplugin) : CommandExecutor, TabComplete
 			}
 			return
 		}
-		if (plugin.session.running) {
+		if (plugin.session.inMatchRules()) {
 			sender.sendMessage("Stop the match before changing profile.")
 			return
 		}
@@ -182,7 +252,7 @@ class HitwCommand(private val plugin: HITWplugin) : CommandExecutor, TabComplete
 			sender.sendMessage("Current map: ${plugin.hitwConfig.mapId}")
 			return
 		}
-		if (plugin.session.running) {
+		if (plugin.session.inMatchRules()) {
 			sender.sendMessage("Stop the match before changing maps.")
 			return
 		}
@@ -286,6 +356,101 @@ class HitwCommand(private val plugin: HITWplugin) : CommandExecutor, TabComplete
 		},
 	)
 
+	private fun tune(sender: CommandSender, key: String?, value: String?) {
+		plugin.session.traps.tune(key, value).lineSequence().forEach { sender.sendMessage(it) }
+	}
+
+	private fun giveBlast(sender: CommandSender) {
+		if (sender !is Player) {
+			sender.sendMessage("Run /hitw blast in-game.")
+			return
+		}
+		TrapItems.give(sender, TrapItems.blastOff(plugin))
+		sender.sendMessage("Blast-off crossbow. One shot, then it breaks. Recoil is blast.recoil, blast knockback is blast.knockback.")
+	}
+
+	private fun shootMatrix(sender: CommandSender) {
+		if (sender !is Player) {
+			sender.sendMessage("Run /hitw matrix in-game.")
+			return
+		}
+		spawnMatrixShot(plugin, sender)
+		sender.sendMessage("Ghast fireball from your eyes along your look, speed 0.2.")
+	}
+
+	private fun giveKit(sender: CommandSender, which: String?) {
+		if (sender !is Player) {
+			sender.sendMessage("Run /hitw kit in-game.")
+			return
+		}
+		when (which?.lowercase()) {
+			null, "help" -> sender.sendMessage("Usage: /hitw kit <potato|blast|levi|chicken|arrow|egg|fireball>")
+			"potato", "hotpotato", "hot_potato" -> {
+				giveKitPotato(plugin, sender)
+				sender.sendMessage("Hot potato. Init sound each second, explosion at 15s for you only. Cannot be eaten.")
+			}
+			"blast", "blastoff", "blast-off" -> {
+				giveKitBow(plugin, sender, blast = true)
+				sender.sendMessage("Blast-off crossbow. One shot, then it breaks.")
+			}
+			"levi", "levidart", "levi-dart", "levi_dart" -> {
+				giveKitBow(plugin, sender, blast = false)
+				sender.sendMessage("Levi dart crossbow.")
+			}
+			"chicken" -> {
+				spawnEntryShot(plugin, sender, TrapId.CHICKEN_TORNADO)
+				sender.sendMessage("Chicken entry speed: perimeter.speed. It is not held after that.")
+			}
+			"arrow" -> {
+				spawnEntryShot(plugin, sender, TrapId.ARROW_STORM)
+				sender.sendMessage("Arrow entry speed: perimeter.speed. It is not held after that.")
+			}
+			"egg" -> {
+				spawnEntryShot(plugin, sender, TrapId.EGGS)
+				sender.sendMessage("Egg entry speed: perimeter.speed. It is not held after that.")
+			}
+			"fireball", "ghast" -> {
+				spawnKitFireball(plugin, sender)
+				sender.sendMessage("Ghast fireball keeps matrix.speed, does not break blocks, and deals 0.01 to players. A slap turns it without changing speed.")
+			}
+			else -> sender.sendMessage("Unknown kit '$which'. /hitw kit")
+		}
+	}
+
+	private fun handleTrap(sender: CommandSender, args: Array<out String>) {
+		when (args.getOrNull(1)?.lowercase()) {
+			"standby" -> sender.sendMessage(plugin.session.enterStandby())
+			"continue" -> sender.sendMessage(plugin.session.continueMatch())
+			"pause" -> plugin.session.pause()
+			"resume" -> plugin.session.resume()
+			"fire" -> {
+				val name = args.getOrNull(2)
+				if (name.isNullOrBlank()) {
+					sender.sendMessage("Usage: /hitw trap fire <id>")
+					return
+				}
+				sender.sendMessage(plugin.session.traps.fire(name))
+			}
+			"roster" -> plugin.session.traps.rosterLines().forEach { sender.sendMessage(it) }
+			"list" -> handleTrapList(sender, args)
+			"tune" -> {
+				val text = plugin.session.traps.tune(args.getOrNull(2), args.getOrNull(3))
+				text.lineSequence().forEach { sender.sendMessage(it) }
+			}
+			else -> sender.sendMessage("Usage: /hitw trap <standby|continue|pause|resume|fire|roster|list|tune>")
+		}
+	}
+
+	private fun handleTrapList(sender: CommandSender, args: Array<out String>) {
+		val traps = plugin.session.traps
+		when (args.getOrNull(2)?.lowercase()) {
+			null -> traps.nextListLines().forEach { sender.sendMessage(it) }
+			"clear" -> sender.sendMessage(traps.clearNextList())
+			"add" -> sender.sendMessage(traps.setNextList(args.drop(3), append = true))
+			else -> sender.sendMessage(traps.setNextList(args.drop(2), append = false))
+		}
+	}
+
 	private fun runTest(sender: CommandSender, id: String?) {
 		if (id.isNullOrBlank()) {
 			sender.sendMessage("Usage: /hitw test <id>")
@@ -314,8 +479,14 @@ class HitwCommand(private val plugin: HITWplugin) : CommandExecutor, TabComplete
 
 	override fun onTabComplete(sender: CommandSender, command: Command, alias: String, args: Array<out String>): List<String> {
 		if (args.size == 1) {
-			return listOf("setorigin", "map", "maps", "profile", "death", "fall", "glove", "start", "stop", "pause", "resume", "reload", "status", "clear", "test", "help")
+			return listOf("setorigin", "map", "maps", "profile", "death", "fall", "glove", "rank", "plus", "start", "stop", "pause", "resume", "reload", "status", "clear", "trap", "kit", "matrix", "blast", "tune", "test", "help")
 				.filter { it.startsWith(args[0].lowercase()) }
+		}
+		if (args.size == 3 && args[0].equals("plus", true)) {
+			return (PlayerPlus.entries.map { it.id } + "clear").filter { it.startsWith(args[2].lowercase()) }
+		}
+		if (args.size == 3 && args[0].equals("rank", true)) {
+			return PlayerRank.entries.map { it.id }.filter { it.startsWith(args[2].lowercase()) }
 		}
 		if (args.size == 2 && args[0].equals("start", true)) {
 			return listOf("infinite", "timed").filter { it.startsWith(args[1].lowercase()) }
@@ -325,6 +496,31 @@ class HitwCommand(private val plugin: HITWplugin) : CommandExecutor, TabComplete
 		}
 		if (args.size == 2 && args[0].equals("profile", true)) {
 			return plugin.hitwConfig.profileIds().filter { it.startsWith(args[1].lowercase()) }
+		}
+		if (args.size == 2 && args[0].equals("kit", true)) {
+			return listOf("potato", "blast", "levi", "chicken", "arrow", "egg", "fireball")
+				.filter { it.startsWith(args[1].lowercase()) }
+		}
+		if (args.size == 2 && args[0].equals("tune", true)) {
+			return kcl.hitw.trap.TrapTuning.keys().filter { it.startsWith(args[1].lowercase()) }
+		}
+		if (args.size == 2 && args[0].equals("trap", true)) {
+			return listOf("standby", "continue", "pause", "resume", "fire", "roster", "list", "tune")
+				.filter { it.startsWith(args[1].lowercase()) }
+		}
+		if (args.size >= 3 && args[0].equals("trap", true) && args[1].equals("list", true)) {
+			val partial = args.last().lowercase()
+			val ids = plugin.session.traps.ids()
+			if (args.size == 3) {
+				return (listOf("clear", "add") + ids).filter { it.startsWith(partial) }
+			}
+			return ids.filter { it.startsWith(partial) }
+		}
+		if (args.size == 3 && args[0].equals("trap", true) && args[1].equals("fire", true)) {
+			return plugin.session.traps.ids().filter { it.startsWith(args[2].lowercase()) }
+		}
+		if (args.size == 3 && args[0].equals("trap", true) && args[1].equals("tune", true)) {
+			return kcl.hitw.trap.TrapTuning.keys().filter { it.startsWith(args[2].lowercase()) }
 		}
 		if (args.size == 2 && args[0].equals("test", true)) {
 			return tests.keys.filter { it.startsWith(args[1].lowercase()) }
